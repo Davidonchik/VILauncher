@@ -1,0 +1,5 @@
+VI-Launcher.exe
+*.ico
+*.png
+*.log
+.build/
