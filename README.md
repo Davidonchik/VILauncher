@@ -41,11 +41,23 @@ keyboard, mouse and gamepad, and automatic updates built from each new release. 
 
 ## Getting started
 
-1. Get `VI-Launcher-Setup.exe` (or the portable `VI-Launcher.exe`) and run it.
-2. In **Settings**, point it at `game_scarlett_master.exe` in the game's folder (or press **Find**).
-3. Press **Play**. When VIctory-NVIDIA has a new release, Home shows **Update | Skip** instead.
+You need [git](https://git-scm.com), [Rust](https://rustup.rs) and the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
+"Desktop development with C++": the launcher builds `victory.exe` with its interface itself.
 
-The game itself is not included.
+```powershell
+winget install Git.Git
+winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+1. Download `VI-Launcher-Setup.exe` from [Releases](../../releases) and install it.
+2. In **Settings**, point it at `game_scarlett_master.exe` in the game's folder (or press **Find**).
+3. On **Home**, press **Install**: the launcher gets the newest VIctory-NVIDIA release's source
+   and builds `victory.exe` with the VI interface (a few minutes, once).
+4. Press **Play**. When VIctory-NVIDIA has a new release, Home shows **Update | Skip**.
+
+The game and `victory.exe` are not included.
 
 ## Screens
 
@@ -125,9 +137,9 @@ For the release folder (the portable exe and the installer):
 powershell -ExecutionPolicy Bypass -File .\build-release.ps1
 ```
 
-It writes `dist\VI-Launcher.exe` and `dist\VI-Launcher-Setup.exe`. The setup carries a built
-`victory.exe` (pass `-VictoryExe <path>`, by default `D:\gta6-ports\victory-nvidia\victory.exe`)
-and needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
+It writes `dist\VI-Launcher.exe` and `dist\VI-Launcher-Setup.exe` (the launcher alone; it
+builds `victory.exe` on its first start) and needs Inno Setup 6
+(`winget install JRSoftware.InnoSetup`).
 
 `VI-Launcher.exe --shot <folder>` renders each screen to PNG and exits.
 

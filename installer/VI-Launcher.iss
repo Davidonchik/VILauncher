@@ -1,4 +1,5 @@
-﻿; VI-Launcher installer: the launcher and a built victory.exe, per user, no admin.
+﻿; VI-Launcher installer: the launcher alone, per user, no admin. victory.exe is built by the
+; launcher on its first start (Install on Home), from VIctory-NVIDIA's source with our interface.
 #define MyAppName "VI-Launcher"
 #define MyAppVersion "2.0.0"
 #define MyAppPublisher "VIctory-NVIDIA"
@@ -39,7 +40,6 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "payload\VI-Launcher.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "payload\victory.exe"; DestDir: "{localappdata}\VI-Launcher\victory"; Flags: ignoreversion
 Source: "README-RU.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
