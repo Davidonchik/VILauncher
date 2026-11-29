@@ -13,3 +13,5 @@ installer/payload/
 !src/Assets/logo_vi_small.png
 !src/Assets/Backgrounds/*.jpg
 screenshots/
+!docs/images/*.png
+!docs/images/*.jpg

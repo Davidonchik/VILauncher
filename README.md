@@ -1,9 +1,51 @@
-# VI-Launcher
+<h1 align="center">VI-Launcher</h1>
 
-A PS5-style launcher for [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA): one-click
-play, game settings synced with the in-game F1 menu, a redesigned F1 menu for keyboard, mouse
-and gamepad, and automatic updates built from each new release. Press **Play** and it runs
-`victory.exe play` with your copy of the game, without a console window.
+<p align="center">
+  A PS5-style launcher for <a href="https://github.com/trustno1-coder/VIctory-NVIDIA">VIctory-NVIDIA</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0070CC" alt="Windows 10 | 11">
+  <img src="https://img.shields.io/badge/.NET%20Framework-4.8-1EAEDB" alt=".NET Framework 4.8">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-white" alt="GPL-3.0">
+</p>
+
+One-click play, game settings synced with the in-game F1 menu, a redesigned F1 menu for
+keyboard, mouse and gamepad, and automatic updates built from each new release. Press
+**Play** and it runs `victory.exe play` with your copy of the game, without a console window.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/images/1-home.png" alt="Home" width="100%">
+  <br><sub><b>Home</b> — Play, the installed build and four quick settings</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/images/2-game.png" alt="Game settings">
+      <br><sub><b>Game</b> — every setting of the in-game F1 menu, by its tabs</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/images/3-settings.png" alt="Settings">
+      <br><sub><b>Settings</b> — the game's folder, updates, language, backgrounds</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/4-in-game-f1-menu.jpg" alt="The F1 menu in the game" width="100%">
+  <br><sub><b>In the game</b> — the redesigned F1 menu and the F3 stats panel</sub>
+</p>
+
+## Getting started
+
+1. Get `VI-Launcher-Setup.exe` (or the portable `VI-Launcher.exe`) and run it.
+2. In **Settings**, point it at `game_scarlett_master.exe` in the game's folder (or press **Find**).
+3. Press **Play**. When VIctory-NVIDIA has a new release, Home shows **Update | Skip** instead.
+
+The game itself is not included.
 
 ## Screens
 
