@@ -317,7 +317,7 @@ namespace VILauncher
                 PlayText.Text = Loc.T("UpdButton");
                 PrepPanel.Visibility = Visibility.Visible;
                 PrepPanel.ToolTip = updStep.Length > 0 ? updStep : null;
-                PrepStage.Text = Loc.T(updating ? "UpdTitle" : "UpdCheckingTitle");
+                PrepStage.Text = Loc.T(installingTools ? "ToolsPanelTitle" : updating ? "UpdTitle" : "UpdCheckingTitle");
                 PrepCount.Text = updStep.Length > 0 ? updStep : Loc.T("UpdPleaseWait");
                 PrepEta.Text = UpdateEtaText();
                 PrepEta.Visibility = Visibility.Visible;

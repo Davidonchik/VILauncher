@@ -842,6 +842,11 @@ namespace VILauncher
             var ask = Ask(Loc.T("StopTitle"), Loc.T("StopText"), new[] { Loc.T("StopGame"), Loc.T("Cancel") }, 1);
             await Save("dialog");
             CloseDialog(1);
+            // The window offering the build tools, all three missing.
+            var tools = Ask(Loc.T("ToolsTitle"), Loc.F("ToolsText", "•  Git\n•  Rust\n•  Visual Studio Build Tools (C++)"),
+                new[] { Loc.T("ToolsInstall"), Loc.T("Cancel") }, 1);
+            await Save("tools");
+            CloseDialog(1);
             Application.Current.Shutdown();
         }
     }

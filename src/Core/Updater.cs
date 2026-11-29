@@ -140,7 +140,7 @@ namespace VILauncher.Core
         }
 
         public static bool CanBuild(string source) =>
-            Proc.Which("git.exe") != null && Proc.Which("cargo.exe", @"%USERPROFILE%\.cargo\bin\cargo.exe") != null && IsSource(source);
+            Tools.Git() != null && Tools.Cargo() != null && IsSource(source);
 
         public static bool IsSource(string dir) =>
             !string.IsNullOrEmpty(dir)
@@ -200,9 +200,9 @@ namespace VILauncher.Core
         /// told to <paramref name="say"/>; the built exe's path, or null with the reason said.</summary>
         public static async Task<string> BuildOurs(string source, string tag, Action<string> say, CancellationToken stop)
         {
-            var git = Proc.Which("git.exe");
-            var cargo = Proc.Which("cargo.exe", @"%USERPROFILE%\.cargo\bin\cargo.exe");
-            if (git == null || cargo == null) { say("ERR no git or cargo"); return null; }
+            var git = Tools.Git();
+            var cargo = Tools.Cargo();
+            if (git == null || cargo == null) { say("ERR tools"); return null; }
             if (!IsSource(source))
             {
                 say("STEP clone");
@@ -248,6 +248,10 @@ namespace VILauncher.Core
             await Run(git, new[] { "-C", BuildDir, "reset", "--quiet" }, BuildDir, null, say, stop);
 
             say("STEP build");
+            // The Rust the release pins (rust-toolchain.toml): a fresh rustup does not fetch it
+            // by itself.
+            var rustup = Proc.Which("rustup.exe", @"%USERPROFILE%\.cargo\bin\rustup.exe");
+            if (rustup != null) await Run(rustup, new[] { "toolchain", "install" }, BuildDir, null, say, stop);
             var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["VICTORY_BUILD_NAME"] = tag + "-vi" };
             if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", "victory" }, BuildDir, env, say, stop, ProcessPriorityClass.BelowNormal) != 0)
             {

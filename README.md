@@ -41,21 +41,17 @@ keyboard, mouse and gamepad, and automatic updates built from each new release. 
 
 ## Getting started
 
-You need [git](https://git-scm.com), [Rust](https://rustup.rs) and the
-[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with
-"Desktop development with C++": the launcher builds `victory.exe` with its interface itself.
-
-```powershell
-winget install Git.Git
-winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-1. Download `VI-Launcher-Setup.exe` from [Releases](../../releases) and install it.
+1. Download `VI-Launcher-Setup.exe` (or the portable `VI-Launcher.exe`) from
+   [Releases](../../releases) and run it.
 2. In **Settings**, point it at `game_scarlett_master.exe` in the game's folder (or press **Find**).
 3. On **Home**, press **Install**: the launcher gets the newest VIctory-NVIDIA release's source
    and builds `victory.exe` with the VI interface (a few minutes, once).
 4. Press **Play**. When VIctory-NVIDIA has a new release, Home shows **Update | Skip**.
+
+The build needs [git](https://git-scm.com), [Rust](https://rustup.rs) and the
+[Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with C++.
+When one of them is missing, the launcher lists it in a window and, with **Install all**,
+installs it from its publisher with winget (about 3–6 GB, 10–20 minutes).
 
 The game and `victory.exe` are not included.
 

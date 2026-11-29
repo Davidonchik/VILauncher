@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -91,6 +92,54 @@ namespace VILauncher
             return Wanted() && latest.Tag != skippedTag;
         }
 
+        /// <summary>git, Rust and the Visual Studio Build Tools with C++ are there, or are put in
+        /// place now after the player agreed in a window that lists what is missing. False when
+        /// the player said no or an install failed (the reason is shown).</summary>
+        async Task<bool> EnsureTools()
+        {
+            var missing = await Task.Run(Tools.Missing);
+            if (missing.Count == 0) return true;
+            if (Tools.Winget() == null)
+            {
+                updError = Loc.T("ToolsNoWinget");
+                Toast(updError, LogLevel.Warn);
+                UpdateUpdates();
+                return false;
+            }
+            var list = string.Join("\n", missing.Select(t => "•  " + t.Name));
+            if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsText", list), new[] { Loc.T("ToolsInstall"), Loc.T("Cancel") }, 1) != 0)
+                return false;
+
+            updating = installingTools = true;
+            updError = "";
+            updStarted = DateTime.UtcNow;
+            updBuildStarted = default;
+            for (int i = 0; i < missing.Count; i++)
+            {
+                updStep = Loc.F("ToolsInstalling", missing[i].Name, i + 1, missing.Count);
+                Log(updStep, LogLevel.Accent);
+                UpdateUpdates();
+                var ok = await Tools.Install(missing[i], line => Dispatcher.BeginInvoke(new Action(() => Log(line))));
+                if (!ok)
+                {
+                    updating = installingTools = false;
+                    updStep = "";
+                    updError = Loc.F("ToolsFailed", missing[i].Name);
+                    Log(updError, LogLevel.Bad);
+                    Toast(updError, LogLevel.Warn);
+                    UpdateUpdates();
+                    return false;
+                }
+            }
+            Log(Loc.T("ToolsDone"), LogLevel.Good);
+            // The build goes on at once, with the row as it is: updating stays on till then.
+            installingTools = false;
+            updating = false;
+            return true;
+        }
+
+        bool installingTools;
+
         void UpdateMain_Click(object sender, RoutedEventArgs e)
         {
             Sfx.Play(Sound.Toggle);
@@ -120,12 +169,8 @@ namespace VILauncher
                 return;
             }
             var tag = latest.Tag;
-            if (Proc.Which("git.exe") == null || Proc.Which("cargo.exe", @"%USERPROFILE%\.cargo\bin\cargo.exe") == null)
-            {
-                updError = Loc.T("UpdErr_tools");
-                UpdateUpdates();
-                return;
-            }
+            // What the build needs, offered in a window and put in place by winget first.
+            if (!await EnsureTools()) return;
             updating = true;
             compiled = 0;
             updStarted = DateTime.UtcNow;
