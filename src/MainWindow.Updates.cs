@@ -99,14 +99,16 @@ namespace VILauncher
         {
             var missing = await Task.Run(Tools.Missing);
             if (missing.Count == 0) return true;
+            var list = string.Join("\n", missing.Select(t => "•  " + t.Name));
+            // No winget (a stripped Windows, no App Installer): their download pages instead.
             if (Tools.Winget() == null)
             {
+                if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsManualText", list), new[] { Loc.T("ToolsOpenPages"), Loc.T("Cancel") }, 1) == 0)
+                    foreach (var t in missing) Proc.Open(t.Page);
                 updError = Loc.T("ToolsNoWinget");
-                Toast(updError, LogLevel.Warn);
                 UpdateUpdates();
                 return false;
             }
-            var list = string.Join("\n", missing.Select(t => "•  " + t.Name));
             if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsText", list), new[] { Loc.T("ToolsInstall"), Loc.T("Cancel") }, 1) != 0)
                 return false;
 

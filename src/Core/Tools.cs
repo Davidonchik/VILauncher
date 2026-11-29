@@ -13,6 +13,8 @@ namespace VILauncher.Core
     {
         public string Name;
         public string[] Winget;
+        /// <summary>Its publisher's download page, for a PC without winget.</summary>
+        public string Page;
     }
 
     /// <summary>
@@ -50,11 +52,12 @@ namespace VILauncher.Core
             catch { return false; }
         }
 
-        static readonly Tool GitTool = new Tool { Name = "Git", Winget = new[] { "Git.Git" } };
-        static readonly Tool RustTool = new Tool { Name = "Rust", Winget = new[] { "Rustlang.Rustup" } };
+        static readonly Tool GitTool = new Tool { Name = "Git", Winget = new[] { "Git.Git" }, Page = "https://git-scm.com/download/win" };
+        static readonly Tool RustTool = new Tool { Name = "Rust", Winget = new[] { "Rustlang.Rustup" }, Page = "https://rustup.rs" };
         static readonly Tool MsvcTool = new Tool
         {
             Name = "Visual Studio Build Tools (C++)",
+            Page = "https://visualstudio.microsoft.com/visual-cpp-build-tools/",
             Winget = new[] { "Microsoft.VisualStudio.2022.BuildTools", "--override",
                 "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" },
         };
