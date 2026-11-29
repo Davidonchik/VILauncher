@@ -3,7 +3,7 @@
 
 1. Запустите установщик и выберите «Установить».
 2. После установки откройте VI-Launcher (ярлык на рабочем столе или в меню «Пуск»).
-3. В разделе «Игра» укажите файл игры game_scarlett_master.exe.
+3. В «Настройках» укажите файл игры game_scarlett_master.exe (или нажмите «Найти»).
    victory.exe уже установлен вместе с лаунчером — собирать его отдельно не нужно.
 4. Нажмите «Играть».
    После установки новой сборки кнопка «Играть» сначала готовит шейдеры и конвейеры
@@ -20,19 +20,20 @@
 - фоны: %APPDATA%\VI-Launcher\backgrounds (при первом запуске распаковываются из exe)
 
 Важно:
-- Игра в установщик не входит — нужна установленная копия GTA VI (папка с game_scarlett_master.exe).
+- Игра в установщик не входит — нужна папка с игрой, где лежит game_scarlett_master.exe.
 - Нужен Windows 10/11 с .NET Framework 4.8 (в Windows 10/11 он уже есть).
 - Если Windows SmartScreen предупредит, нажмите «Подробнее» → «Выполнить всё равно».
-- Автообновление victory.exe можно отключить в настройках лаунчера; установленная версия уже собрана с интерфейсом VI.
+- Установленный victory.exe уже собран с интерфейсом VI. Когда выходит новый релиз VIctory-NVIDIA,
+  на главной появляются «Обновить | Пропустить».
 
 VI-Launcher — setup
 ===================
 
 1. Run the installer and choose Install.
 2. Open VI-Launcher from the desktop or Start menu.
-3. On the Game tab, point it at game_scarlett_master.exe.
+3. In Settings, point it at game_scarlett_master.exe (or press Find).
    victory.exe is installed with the launcher; you do not need to build it.
 4. Press Play.
 
-The game itself is not included; you need an installed GTA VI folder with
+The game itself is not included; you need the game folder with
 game_scarlett_master.exe. Windows 10/11 with .NET Framework 4.8 is required.

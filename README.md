@@ -1,8 +1,9 @@
 # VI-Launcher
 
-A launcher for GTA VI on [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA): press **Play**
-and it runs `victory.exe play` with your copy of the game, without a console window. It began
-as leonida's `scripts/build-launcher.ps1` and is now a WPF app with its own executable.
+A PS5-style launcher for [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA): one-click
+play, game settings synced with the in-game F1 menu, a redesigned F1 menu for keyboard, mouse
+and gamepad, and automatic updates built from each new release. Press **Play** and it runs
+`victory.exe play` with your copy of the game, without a console window.
 
 ## Screens
 
