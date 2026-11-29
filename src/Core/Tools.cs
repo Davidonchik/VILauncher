@@ -62,6 +62,9 @@ namespace VILauncher.Core
                 "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended" },
         };
 
+        /// <summary>All three, in the order they are put in place (the demo's "missing").</summary>
+        public static List<Tool> All() => new List<Tool> { GitTool, RustTool, MsvcTool };
+
         /// <summary>What is missing, in the order it is put in place. Slow-ish (vswhere): off
         /// the interface thread.</summary>
         public static List<Tool> Missing()

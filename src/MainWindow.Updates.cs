@@ -97,13 +97,14 @@ namespace VILauncher
         /// the player said no or an install failed (the reason is shown).</summary>
         async Task<bool> EnsureTools()
         {
-            var missing = await Task.Run(Tools.Missing);
+            var demo = App.DemoTools;
+            var missing = demo != null ? Tools.All() : await Task.Run(Tools.Missing);
             if (missing.Count == 0) return true;
             var list = string.Join("\n", missing.Select(t => "•  " + t.Name));
             // No winget (a stripped Windows, no App Installer): their download pages instead.
-            if (Tools.Winget() == null)
+            if (demo == "nowinget" || (demo == null && Tools.Winget() == null))
             {
-                if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsManualText", list), new[] { Loc.T("ToolsOpenPages"), Loc.T("Cancel") }, 1) == 0)
+                if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsManualText", list), new[] { Loc.T("ToolsOpenPages"), Loc.T("Cancel") }, 1) == 0 && demo == null)
                     foreach (var t in missing) Proc.Open(t.Page);
                 updError = Loc.T("ToolsNoWinget");
                 UpdateUpdates();
@@ -111,6 +112,8 @@ namespace VILauncher
             }
             if (await Ask(Loc.T("ToolsTitle"), Loc.F("ToolsText", list), new[] { Loc.T("ToolsInstall"), Loc.T("Cancel") }, 1) != 0)
                 return false;
+            // The window and the blur under it go first; Play's row changes on a still page.
+            if (Motion) await Task.Delay(400);
 
             updating = installingTools = true;
             updError = "";
@@ -121,7 +124,10 @@ namespace VILauncher
                 updStep = Loc.F("ToolsInstalling", missing[i].Name, i + 1, missing.Count);
                 Log(updStep, LogLevel.Accent);
                 UpdateUpdates();
-                var ok = await Tools.Install(missing[i], line => Dispatcher.BeginInvoke(new Action(() => Log(line))));
+                // The demo only waits: nothing is downloaded or installed.
+                var ok = demo != null
+                    ? await Task.Delay(TimeSpan.FromSeconds(4)).ContinueWith(_ => true)
+                    : await Tools.Install(missing[i], line => Dispatcher.BeginInvoke(new Action(() => Log(line))));
                 if (!ok)
                 {
                     updating = installingTools = false;
@@ -134,6 +140,15 @@ namespace VILauncher
                 }
             }
             Log(Loc.T("ToolsDone"), LogLevel.Good);
+            if (demo != null)
+            {
+                // The demo stops here, as if the build began: back to Play.
+                updating = installingTools = false;
+                updStep = "";
+                Toast(Loc.T("ToolsDone"), LogLevel.Good);
+                UpdateUpdates();
+                return false;
+            }
             // The build goes on at once, with the row as it is: updating stays on till then.
             installingTools = false;
             updating = false;
@@ -304,9 +319,12 @@ namespace VILauncher
             UpdStatus.Text = status;
             UpdStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdStatus.Foreground = (System.Windows.Media.Brush)FindResource(bad ? "Warn" : "PsCyan");
-            UpdateLine.Text = status;
+            // Under the build line on Home: a failure or a wait only. The steps of an update or of
+            // the tools' install are on the card beside Play, and a line coming and going here
+            // moved the heading above it.
+            UpdateLine.Text = updating ? "" : status;
             UpdateLine.Foreground = UpdStatus.Foreground;
-            UpdateLine.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdateLine.Visibility = !updating && status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             BtnUpdNow.IsEnabled = !updating && Offered();
             BtnUpdCheck.IsEnabled = !checking && !updating;
             BtnUpdOfficial.IsEnabled = !updating;

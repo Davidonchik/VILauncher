@@ -314,6 +314,13 @@
                 </Rectangle>
                 <Rectangle Fill="#52080A14"/>
             </Grid>
+            <!-- the same glass under the update's card alone: it fades in and out with the card -->
+            <Grid x:Name="FrostPrepHost">
+                <Rectangle x:Name="FrostPrep">
+                    <Rectangle.Effect><BlurEffect Radius="44" KernelType="Gaussian" RenderingBias="Performance"/></Rectangle.Effect>
+                </Rectangle>
+                <Rectangle Fill="#52080A14"/>
+            </Grid>
             <Rectangle x:Name="MenuDim" Fill="#B807080F" Opacity="0"/>
         </Grid>
 

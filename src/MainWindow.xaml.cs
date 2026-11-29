@@ -136,6 +136,7 @@ namespace VILauncher
             if (!File.Exists(Cfg.GameExe) && !Shooting) _ = FindGame(quiet: true);
             await boot;
             if (Shooting) await Shots();
+            if (App.DemoTools != null) _ = EnsureTools();
         }
 
         async void OnClosing(object sender, CancelEventArgs e)
@@ -233,6 +234,9 @@ namespace VILauncher
             var before = rowKey;
             rowKey = key;
             if (before == "offer" && key != "offer" && Motion && UpdateSplit.IsVisible) MorphFromOffer(UpdateStateNow);
+            // Play ⇄ the update running: the one pill, its light and card fading around it.
+            else if (Motion && PlayWrap.IsVisible && ((before == "play" && key == "update") || (before == "update" && key == "play")))
+                MorphPlayUpdate(key == "update", UpdateStateNow);
             else if (before != null && before != key) CrossfadeRow(UpdateStateNow);
             else UpdateStateNow();
         }
@@ -950,6 +954,8 @@ namespace VILauncher
 
         void Play_Click(object sender, RoutedEventArgs e)
         {
+            // --demo-tools: Play shows the build tools' window again, never the game.
+            if (App.DemoTools != null && run == null && !updating) { _ = EnsureTools(); return; }
             if (updating || (checking && !File.Exists(Cfg.VictoryExe)))
             {
                 Toast(Loc.T("UpdWait"), LogLevel.Info);

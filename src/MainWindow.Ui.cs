@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -80,8 +80,14 @@ namespace VILauncher
             Go(logoScale, ScaleTransform.ScaleXProperty, 1, 1100, 0.72, EaseBack, 150);
             Go(logoScale, ScaleTransform.ScaleYProperty, 1, 1100, 0.72, EaseBack, 150);
             Go(BootHalo, OpacityProperty, 1, 1200, 0, EaseOut, 250);
-            Go(haloScale, ScaleTransform.ScaleXProperty, 1.15, 2000, 0.5, EaseOutStrong, 250);
-            Go(haloScale, ScaleTransform.ScaleYProperty, 1.15, 2000, 0.5, EaseOutStrong, 250);
+            // The glow grows at one speed, never slowing, from its start till the boot screen
+            // has gone, by then wide enough to cover the whole window, corners too.
+            const int haloFrom = 250, bootEnd = 1400 + 480;
+            var corners = Math.Sqrt(Math.Pow(Math.Max(1, Boot.ActualWidth), 2) + Math.Pow(Math.Max(1, Boot.ActualHeight), 2));
+            var full = Math.Max(1.2, corners * 1.15 / BootHalo.Width);
+            foreach (var p in new[] { ScaleTransform.ScaleXProperty, ScaleTransform.ScaleYProperty })
+                haloScale.BeginAnimation(p, new DoubleAnimation(0.5, full, TimeSpan.FromMilliseconds(bootEnd - haloFrom))
+                { BeginTime = TimeSpan.FromMilliseconds(haloFrom) });
 
             await Task.Delay(1400);
 
@@ -272,7 +278,9 @@ namespace VILauncher
         {
             frostBrush = new VisualBrush(Scene) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
             Frost.Fill = frostBrush;
+            FrostPrep.Fill = frostBrush;
             FrostHost.Clip = Geometry.Empty;
+            FrostPrepHost.Clip = Geometry.Empty;
             CompositionTarget.Rendering += UpdateFrost;
         }
 
@@ -284,7 +292,6 @@ namespace VILauncher
                     && VisualTreeHelper.GetChildrenCount(cp) > 0 && VisualTreeHelper.GetChild(cp, 0) is Button b
                     && VisualTreeHelper.GetChildrenCount(b) > 0 && VisualTreeHelper.GetChild(b, 0) is FrameworkElement root)
                     yield return root;
-            if (PrepPanel.IsVisible) yield return PrepPanel;
         }
 
         void UpdateFrost(object sender, EventArgs e)
@@ -301,13 +308,28 @@ namespace VILauncher
                     try { r = part.TransformToAncestor(Root).TransformBounds(new Rect(part.RenderSize)); }
                     catch (InvalidOperationException) { continue; }
                     var k = r.Width / Math.Max(1, part.ActualWidth);
-                    var radius = ReferenceEquals(part, PrepPanel) ? 18 : 20;
-                    shapes.Children.Add(new RectangleGeometry(r, radius * k, radius * k));
+                    shapes.Children.Add(new RectangleGeometry(r, 20 * k, 20 * k));
                 }
             shapes.Freeze();
             FrostHost.Clip = shapes;
             // Fading in and out with the cards (and the page, and the shell, around them).
             FrostHost.Opacity = shown ? Quick.Opacity * PageHome.Opacity * Shell.Opacity : 0;
+
+            // The update's card has a glass of its own, as clear as the card is.
+            Geometry prep = Geometry.Empty;
+            if (shown && PrepPanel.IsVisible && PrepPanel.RenderSize.Width >= 1)
+            {
+                try
+                {
+                    var r = PrepPanel.TransformToAncestor(Root).TransformBounds(new Rect(PrepPanel.RenderSize));
+                    var k = r.Width / Math.Max(1, PrepPanel.ActualWidth);
+                    prep = new RectangleGeometry(r, 18 * k, 18 * k);
+                    prep.Freeze();
+                }
+                catch (InvalidOperationException) { }
+            }
+            FrostPrepHost.Clip = prep;
+            FrostPrepHost.Opacity = shown ? PrepPanel.Opacity * ActionRow.Opacity * PageHome.Opacity * Shell.Opacity : 0;
         }
 
         /// <summary>Blurs the whole interface behind an overlay.</summary>
@@ -466,10 +488,11 @@ namespace VILauncher
             BlurShell(true);
             Zoom(ShellScale, 0.94, 650);
             Zoom((ScaleTransform)LaunchLogo.RenderTransform, 1, 750, 0.6, EaseBack);
-            var halo = (ScaleTransform)LaunchHalo.RenderTransform;
             var bar = Shift(LaunchBar);
             if (Motion)
             {
+                // The glow breathes while the game starts.
+                var halo = (ScaleTransform)LaunchHalo.RenderTransform;
                 var breathe = new DoubleAnimation(0.9, 1.12, TimeSpan.FromSeconds(1.3))
                 { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = EaseInOut };
                 halo.BeginAnimation(ScaleTransform.ScaleXProperty, breathe);
@@ -546,8 +569,17 @@ namespace VILauncher
         /// <summary>Back from the game: the interface comes forward again.</summary>
         void ComeBack()
         {
-            var wasAway = WindowState == WindowState.Minimized;
-            HideLaunch(animate: !wasAway);
+            var wasAway = WindowState == WindowState.Minimized || Root.Opacity < 0.99;
+            // Already on screen (the game closed from here, by Close the game, or before its
+            // window came up): it stays as it is, only the start screen goes; no coming-in again.
+            if (!wasAway)
+            {
+                HideLaunch(animate: true);
+                if (dialogDone == null) BlurShell(false);
+                Over(false);
+                return;
+            }
+            HideLaunch(animate: false);
             if (dialogDone == null) BlurShell(false);
             if (page != HomeTab) GoTab(HomeTab);
             // As a console's home after a game: the parts come in one by one, once Windows has
@@ -566,10 +598,12 @@ namespace VILauncher
             Root.Opacity = 1;
             Shell.BeginAnimation(OpacityProperty, null);
             Shell.Opacity = 1;
-            if (wasAway) WindowState = WindowState.Normal;
+            var minimized = WindowState == WindowState.Minimized;
+            if (minimized) WindowState = WindowState.Normal;
+            Over(false);
             Activate();
             Zoom(ShellScale, 1, 900, 1.04);
-            EnterHome(wasAway ? 230 : 0);
+            EnterHome(minimized ? 230 : 0);
         }
 
         // ------------------------------------------------------------------ dialog
@@ -653,12 +687,41 @@ namespace VILauncher
             // A maximized borderless window reaches past the screen by the resize border.
             Root.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
             BtnMax.Content = WindowState == WindowState.Maximized ? "" : "";
-            // Put back by hand while the game plays (it was left dark): it comes up again.
+            // Put back by hand while the game plays (it was left dark): it comes up as after a
+            // game, the parts in one by one once Windows has put the window back.
             if (WindowState != WindowState.Minimized && Root.Opacity < 0.99 && !Root.HasAnimatedProperties)
+                EnterFromAway();
+            // The game takes the whole processor: the launcher in front of it gets more of it,
+            // so its animations keep their frames; away again, it is an ordinary program.
+            Over(run != null && WindowState != WindowState.Minimized);
+        }
+
+        /// <summary>The home screen coming forward from a minimized, dark window: each part
+        /// let go of its last coming-in and hidden, the window shown, then the parts in.</summary>
+        void EnterFromAway()
+        {
+            if (Motion)
+                foreach (var el in new UIElement[] { TopBar }.Concat(HeroBox.Children.Cast<UIElement>()))
+                {
+                    el.BeginAnimation(OpacityProperty, null);
+                    el.Opacity = 0;
+                }
+            Root.BeginAnimation(OpacityProperty, null);
+            Root.Opacity = 1;
+            Zoom(ShellScale, 1, 900, 1.04);
+            EnterHome(230);
+        }
+
+        /// <summary>Above-normal priority while the launcher is shown over a running game.</summary>
+        static void Over(bool on)
+        {
+            try
             {
-                Go(Root, OpacityProperty, 1, 320, 0);
-                EnterHome();
+                var want = on ? System.Diagnostics.ProcessPriorityClass.AboveNormal : System.Diagnostics.ProcessPriorityClass.Normal;
+                using (var me = System.Diagnostics.Process.GetCurrentProcess())
+                    if (me.PriorityClass != want) me.PriorityClass = want;
             }
+            catch { }
         }
 
         // ------------------------------------------------------------------ Play's row
@@ -688,7 +751,9 @@ namespace VILauncher
             rtb.Freeze();
 
             ActionGhost.Source = rtb;
-            ActionGhost.Margin = new Thickness(-pad, -pad, 0, 0);
+            // Negative on every side: the picture's room around the row takes no room in the
+            // layout (it made the row 24 px taller for a moment and the heading above jumped).
+            ActionGhost.Margin = new Thickness(-pad);
             ActionGhost.Visibility = Visibility.Visible;
             apply();
 
@@ -766,16 +831,100 @@ namespace VILauncher
                 BtnUpdate.BeginAnimation(WidthProperty, null);
                 BtnUpdate.BeginAnimation(Nav.RoundProperty, null);
                 if (rowKey == "offer") return;   // offered again meanwhile: shown as it is
-                // Play now stands where Update was, the same white pill: its words come in,
-                // and the update's card slides in beside it.
-                PlayContent.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)) { FillBehavior = FillBehavior.Stop });
-                if (PrepPanel.IsVisible || PrepPanel.Visibility == Visibility.Visible)
+                // Play now stands where Update was, the same white pill at Play's width: it takes
+                // its own width, its words come in, then the light and the card beside it.
+                GrowIn(playWidth);
+            };
+            done.Start();
+        }
+
+        /// <summary>Play's pill, just given its new look (Play, or the update running) while
+        /// <paramref name="fromWidth"/> wide: it goes to its own width with its words fading in,
+        /// and only then the light around it and the card beside it fade in, the card standing
+        /// still where it is.</summary>
+        void GrowIn(double fromWidth)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            const int grow = 260;
+            BtnPlay.ClearValue(WidthProperty);
+            BtnPlay.UpdateLayout();
+            var to = BtnPlay.ActualWidth;
+            if (fromWidth > 0 && Math.Abs(to - fromWidth) > 0.5)
+            {
+                var a = new DoubleAnimation(fromWidth, to, TimeSpan.FromMilliseconds(grow)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+                BtnPlay.BeginAnimation(WidthProperty, a);
+            }
+            FadeIn(PlayContent, 120, 0);
+            if (PrepLight.Visibility == Visibility.Visible) FadeIn(PrepLight, 320, grow);
+            if (PrepPanel.Visibility == Visibility.Visible)
+            {
+                PrepPanel.RenderTransform = Transform.Identity;
+                FadeIn(PrepPanel, 320, grow);
+            }
+        }
+
+        /// <summary>Clear until <paramref name="delay"/>, then in over <paramref name="ms"/>, and
+        /// left fully shown with no animation on it. (An animation waiting for its begin time
+        /// shows the element as it is: hence the 0 set first.)</summary>
+        static void FadeIn(UIElement el, int ms, int delay)
+        {
+            el.BeginAnimation(OpacityProperty, null);
+            el.Opacity = 0;
+            var a = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(ms))
+            {
+                BeginTime = TimeSpan.FromMilliseconds(delay),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+            };
+            fades[el] = a;
+            a.Completed += (s, e) =>
+            {
+                // A later fade (or a stop of it) took the element over: leave it to that one.
+                if (!fades.TryGetValue(el, out var last) || last != a) return;
+                fades.Remove(el);
+                el.BeginAnimation(OpacityProperty, null);
+                el.Opacity = 1;
+            };
+            el.BeginAnimation(OpacityProperty, a);
+        }
+
+        static readonly Dictionary<UIElement, DoubleAnimation> fades = new Dictionary<UIElement, DoubleAnimation>();
+
+        /// <summary>Play ⇄ the update running, in the one pill: on the way in Play's words fade
+        /// and the update's take their place (then the light and the card come in); on the way
+        /// back the light and the card fade first, then the words turn back to Play.</summary>
+        void MorphPlayUpdate(bool toUpdate, Action apply)
+        {
+            morphing = true;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            int outMs = 0;
+            if (!toUpdate)
+            {
+                // The light and the card go first, where they are.
+                if (PrepLight.Visibility == Visibility.Visible)
+                    PrepLight.BeginAnimation(OpacityProperty, new DoubleAnimation(PrepLight.Opacity, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+                if (PrepPanel.Visibility == Visibility.Visible)
+                    PrepPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(PrepPanel.Opacity, 0, TimeSpan.FromMilliseconds(240)) { EasingFunction = ease });
+                outMs = 240;
+            }
+            // The pill itself stays as it is: only its words swap, quickly, as it takes its new width.
+            PlayContent.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(80)) { BeginTime = TimeSpan.FromMilliseconds(outMs) });
+            var from = BtnPlay.ActualWidth;
+            var done = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(outMs + 85) };
+            done.Tick += (s, e) =>
+            {
+                done.Stop();
+                morphing = false;
+                morphPending = false;
+                rowKey = RowKey();
+                foreach (var el in new UIElement[] { PlayContent, PrepPanel, PrepLight })
                 {
-                    var move = new TranslateTransform();
-                    PrepPanel.RenderTransform = move;
-                    PrepPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(320)) { FillBehavior = FillBehavior.Stop, EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
-                    move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-18, 0, TimeSpan.FromMilliseconds(380)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+                    fades.Remove(el);
+                    el.BeginAnimation(OpacityProperty, null);
                 }
+                PlayContent.Opacity = PrepPanel.Opacity = 1;
+                apply();
+                if (rowKey == "offer") return;
+                GrowIn(from);
             };
             done.Start();
         }
@@ -831,8 +980,7 @@ namespace VILauncher
             latest = null;
             UpdateState();
             ShowLaunch(Loc.T("Starting"));
-            await Save("launch");
-            HideLaunch(animate: false);
+            await Save("launch");            HideLaunch(animate: false);
             foreach (var (tab, name) in new[] { (GameTab, "game"), (SettingsTab, "settings"), (LogTab, "log") })
             {
                 GoTab(tab);

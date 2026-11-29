@@ -17,11 +17,17 @@ namespace VILauncher
         /// <summary>--scale &lt;n&gt; with --shot: the pictures at n times the window's size (2 for sharp ones).</summary>
         public static double ShotScale { get; private set; } = 1;
 
+        /// <summary>--demo-tools [nowinget]: shows the build tools' window as if all three were
+        /// missing and acts out their install, without downloading or installing anything.</summary>
+        public static string DemoTools { get; private set; }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             for (int i = 0; i < e.Args.Length; i++)
             {
                 if (e.Args[i] == "--shot" && i + 1 < e.Args.Length) ShotDir = e.Args[i + 1];
+                if (e.Args[i] == "--demo-tools")
+                    DemoTools = i + 1 < e.Args.Length && e.Args[i + 1] == "nowinget" ? "nowinget" : "winget";
                 if (e.Args[i] == "--scale" && i + 1 < e.Args.Length
                     && double.TryParse(e.Args[i + 1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var s) && s >= 1 && s <= 4)
                     ShotScale = s;
