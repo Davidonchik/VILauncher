@@ -1,0 +1,308 @@
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using VILauncher.Core;
+
+namespace VILauncher
+{
+    /// <summary>
+    /// VIctory-NVIDIA by its releases: the newest one is looked for at start and every three hours,
+    /// built with our interface (<see cref="Updater"/>) while the game is closed, and put in place
+    /// when it is; the release's own exe on request, for when ours cannot be built.
+    /// </summary>
+    public partial class MainWindow
+    {
+        Release latest;
+        BuildInfo installed = new BuildInfo();
+        bool checking, updating, updateAfterGame;
+        /// <summary>The release Skip was pressed for: not offered again until the launcher starts anew.</summary>
+        string skippedTag;
+        string updStep = "", updError = "";
+        /// <summary>A built (or downloaded) exe waiting for the game to close, and its release.</summary>
+        string readyExe, readyTag;
+        int compiled;
+        DateTime updStarted, updBuildStarted;
+        CancellationTokenSource updStop;
+        DispatcherTimer updTimer;
+
+        void InitUpdates()
+        {
+            updTimer = Timer(3 * 3600 * 1000, () => _ = CheckUpdates(false), repeat: true);
+            updTimer.Start();
+        }
+
+        async Task ReadInstalled()
+        {
+            var exe = Cfg.VictoryExe;
+            var before = installed.Name;
+            installed = await Task.Run(() => Updater.BuildOf(exe));
+            if (installed.Name != before)
+            {
+                warmNote = "";
+                warmFailed = false;
+            }
+            UpdateUpdates();
+            UpdateState();
+        }
+
+        /// <summary>The newest release is newer than the one installed (or the same one, built from
+        /// source after it, without our interface): worth building.</summary>
+        bool Wanted()
+        {
+            if (latest == null) return false;
+            if (!installed.Known) return true;
+            var c = Updater.Compare(latest.Tag, installed.Tag);
+            return c > 0 || (c == 0 && !installed.Ours && installed.Name != installed.Tag);
+        }
+
+        /// <summary>What "Update" offers: a newer release, or this one with our interface.</summary>
+        bool Offered() => latest != null && (Wanted() || !installed.Ours);
+
+        async Task CheckUpdates(bool asked)
+        {
+            if (checking || Shooting) return;
+            checking = true;
+            UpdateUpdates();
+            await ReadInstalled();
+            latest = await Updater.Latest();
+            checking = false;
+            if (latest == null)
+            {
+                if (asked) Toast(Loc.T("UpdOffline"), LogLevel.Warn);
+                UpdateUpdates();
+                return;
+            }
+            // Nothing starts by itself: a new release puts Update and Skip in place of Play.
+            UpdateUpdates();
+            if (asked && !Wanted()) Toast(Loc.T("UpdUpToDate"), LogLevel.Good);
+        }
+
+        /// <summary>Home offers Update (and Skip) in place of Play: a release newer than the one
+        /// installed, not skipped, with nothing else going on. Without a victory.exe at all it is
+        /// offered anyway, as Install, and cannot be skipped.</summary>
+        bool UpdateOffered()
+        {
+            if (latest == null || run != null || warmup != null || updating || checking || readyExe != null || updateAfterGame) return false;
+            if (!File.Exists(Cfg.VictoryExe)) return true;
+            return Wanted() && latest.Tag != skippedTag;
+        }
+
+        void UpdateMain_Click(object sender, RoutedEventArgs e)
+        {
+            Sfx.Play(Sound.Toggle);
+            _ = Update();
+        }
+
+        void UpdateSkip_Click(object sender, RoutedEventArgs e)
+        {
+            if (latest == null) return;
+            skippedTag = latest.Tag;
+            Sfx.Play(Sound.Back);
+            Toast(Loc.F("UpdSkipped", latest.Tag), LogLevel.Info);
+            UpdateState();
+            FocusHome();
+        }
+
+        /// <summary>The newest release built with our interface, then put in place (now, or when
+        /// the game closes). Never while the game runs: a build takes the whole processor.</summary>
+        async Task Update()
+        {
+            if (updating || latest == null || Shooting) return;
+            if (string.IsNullOrWhiteSpace(Cfg.VictoryExe)) Cfg.VictoryExe = Updater.DefaultExe;
+            if (run != null)
+            {
+                updateAfterGame = true;
+                UpdateUpdates();
+                return;
+            }
+            var tag = latest.Tag;
+            if (Proc.Which("git.exe") == null || Proc.Which("cargo.exe", @"%USERPROFILE%\.cargo\bin\cargo.exe") == null)
+            {
+                updError = Loc.T("UpdErr_tools");
+                UpdateUpdates();
+                return;
+            }
+            updating = true;
+            compiled = 0;
+            updStarted = DateTime.UtcNow;
+            updBuildStarted = default;
+            updError = "";
+            updStop = new CancellationTokenSource();
+            Log(Loc.F("UpdAvailable", tag), LogLevel.Accent);
+            UpdateUpdates();
+            var source = Updater.FindSource(Cfg.VictorySource, Cfg.VictoryExe);
+            var built = await Updater.BuildOurs(source, tag, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);   // the last lines first
+            updating = false;
+            if (built == null)
+            {
+                if (updError.Length == 0) updError = Loc.F("UpdErr_build", tag);
+                Log(updError, LogLevel.Warn);
+                Toast(updError, LogLevel.Warn);
+                UpdateUpdates();
+                return;
+            }
+            readyExe = built;
+            readyTag = tag;
+            InstallReady();
+        }
+
+        void OnUpdateLine(string line, string tag)
+        {
+            if (line.StartsWith("STEP "))
+            {
+                var step = line.Substring(5);
+                updStep = Loc.F("UpdStep_" + step, tag);
+                if (step == "build")
+                {
+                    updBuildStarted = DateTime.UtcNow;
+                    compiled = 0;
+                }
+                Log(updStep);
+            }
+            else if (line.StartsWith("ERR "))
+            {
+                updError = Loc.F("UpdErr_" + line.Substring(4), tag);
+            }
+            else if (line.StartsWith("LOG "))
+            {
+                var text = line.Substring(4).Trim();
+                if (text.StartsWith("Compiling ")) updStep = Loc.F("UpdBuilding", tag, ++compiled);
+                else if (text.StartsWith("error") || text.StartsWith("fatal") || text.Contains("CONFLICT") || text.StartsWith("U ")) Log(text, LogLevel.Bad);
+            }
+            UpdateUpdates();
+        }
+
+        /// <summary>The exe waiting, put in place while the game is closed.</summary>
+        void InstallReady()
+        {
+            if (readyExe == null) return;
+            if (string.IsNullOrWhiteSpace(Cfg.VictoryExe)) Cfg.VictoryExe = Updater.DefaultExe;
+            if (run != null)
+            {
+                UpdateUpdates();
+                return;
+            }
+            var tag = readyTag;
+            try { Updater.Install(readyExe, Cfg.VictoryExe); }
+            catch (Exception e)
+            {
+                updError = e.Message;
+                Log(e.Message, LogLevel.Bad);
+                UpdateUpdates();
+                return;
+            }
+            readyExe = readyTag = null;
+            updStep = "";
+            Log(Loc.F("UpdDone", tag), LogLevel.Good);
+            Toast(Loc.F("UpdDone", tag), LogLevel.Good);
+            UpdateUpdates();
+            _ = ReadInstalled();
+            // A release may bring settings of its own; and a first build just finished.
+            _ = ReloadCatalog();
+        }
+
+        /// <summary>The game closed: what waited for it.</summary>
+        void UpdatesAfterGame()
+        {
+            if (readyExe != null) InstallReady();
+            else if (updateAfterGame)
+            {
+                updateAfterGame = false;
+                _ = Update();
+            }
+        }
+
+        async Task ReloadCatalog()
+        {
+            await LoadCatalog();
+            await ApplyFirstRunDefaults();
+        }
+
+        /// <summary>A rough time left for the panel beside Play: a release build is minutes,
+        /// the clone/patch before it about one.</summary>
+        string UpdateEtaText()
+        {
+            if (!updating) return Loc.F("UpdEta", 1);
+            var build = updBuildStarted != default;
+            var began = build ? updBuildStarted : updStarted;
+            if (began == default) return Loc.F("UpdEta", 2);
+            var elapsed = Math.Max(0, (DateTime.UtcNow - began).TotalSeconds);
+            var budget = build ? 420 : 90;
+            var left = Math.Max(45, budget - elapsed);
+            var minutes = Math.Min(10, Math.Max(1, (int)Math.Ceiling(left / 60)));
+            return Loc.F("UpdEta", minutes);
+        }
+
+        void UpdateUpdates()
+        {
+            if (UpdInstalled == null) return;
+            UpdInstalled.Text = installed.Known
+                ? Loc.F("UpdInstalled", installed.Tag) + "  ·  " + Loc.T(installed.Ours ? "UpdOurs" : installed.Name == installed.Tag ? "UpdOfficialBuild" : "UpdDevBuild")
+                : Loc.T("UpdUnknown");
+            var date = latest == null ? "" : latest.Published.ToLocalTime().ToString(Cfg.Lang == "ru" ? "d MMMM" : "MMMM d", new System.Globalization.CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US"));
+            UpdLatest.Text = checking ? Loc.T("UpdChecking")
+                : latest == null ? Loc.T("UpdOffline")
+                : Wanted() ? Loc.F("UpdLatest", latest.Tag, date)
+                : Loc.T("UpdUpToDate") + "  ·  " + Loc.F("UpdLatest", latest.Tag, date);
+            string status = updating ? updStep
+                : readyExe != null ? Loc.F("UpdWaiting", readyTag)
+                : updateAfterGame && latest != null ? Loc.F("UpdAvailable", latest.Tag)
+                : updError;
+            var bad = !updating && readyExe == null && status == updError && status.Length > 0;
+            UpdStatus.Text = status;
+            UpdStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            UpdStatus.Foreground = (System.Windows.Media.Brush)FindResource(bad ? "Warn" : "PsCyan");
+            UpdateLine.Text = status;
+            UpdateLine.Foreground = UpdStatus.Foreground;
+            UpdateLine.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            BtnUpdNow.IsEnabled = !updating && Offered();
+            BtnUpdCheck.IsEnabled = !checking && !updating;
+            BtnUpdOfficial.IsEnabled = !updating;
+            UpdateState();
+        }
+
+        void UpdCheck_Click(object sender, RoutedEventArgs e) => _ = CheckUpdates(true);
+
+        async void UpdNow_Click(object sender, RoutedEventArgs e)
+        {
+            if (latest == null) await CheckUpdates(true);
+            if (Offered()) await Update();
+        }
+
+        async void UpdOfficial_Click(object sender, RoutedEventArgs e)
+        {
+            if (await Ask(Loc.T("OfficialTitle"), Loc.T("OfficialText"), new[] { Loc.T("Install"), Loc.T("Cancel") }, 1) != 0) return;
+            if (latest == null) latest = await Updater.Latest();
+            if (latest == null)
+            {
+                Toast(Loc.T("UpdOffline"), LogLevel.Warn);
+                return;
+            }
+            var tag = latest.Tag;
+            updating = true;
+            updStarted = DateTime.UtcNow;
+            updBuildStarted = default;
+            compiled = 0;
+            updError = "";
+            UpdateUpdates();
+            var got = await Updater.DownloadOfficial(latest, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))));
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            updating = false;
+            if (got == null)
+            {
+                if (updError.Length == 0) updError = Loc.F("UpdErr_download", tag);
+                Toast(updError, LogLevel.Warn);
+                UpdateUpdates();
+                return;
+            }
+            readyExe = got;
+            readyTag = tag;
+            InstallReady();
+        }
+    }
+}

@@ -1,0 +1,1291 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using VILauncher.Core;
+
+namespace VILauncher
+{
+    /// <summary>
+    /// One window, four tabs: Home (Play and a few quick settings), Game (every setting of the
+    /// game's F1 menu), Settings (the launcher's own) and Log. The game's settings live in one file
+    /// that the game's menu writes too, so both always show the same values.
+    /// </summary>
+    public partial class MainWindow : Window
+    {
+        public static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+
+        public Config Cfg { get; }
+        public ObservableCollection<LogEntry> LogEntries { get; } = new ObservableCollection<LogEntry>();
+        public ObservableCollection<MenuTab> GameTabs { get; } = new ObservableCollection<MenuTab>();
+        public ObservableCollection<MenuSetting> QuickItems { get; } = new ObservableCollection<MenuSetting>();
+
+        /// <summary>On the home screen: the console's picture, DLSS, frame generation, mouse and keyboard.</summary>
+        static readonly string[] QuickVars = { "VICTORY_MENU_CONSOLE", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MNK" };
+
+        MenuCatalog catalog;
+        int catalogLoads;
+        readonly Dictionary<string, MenuSetting> byVar = new Dictionary<string, MenuSetting>();
+        readonly Dictionary<string, string> pending = new Dictionary<string, string>();
+        FileSystemWatcher watcher;
+
+        GameRun run;
+        bool restarting, changedWhileRunning, finding, reallyClose;
+        bool gameShown, gameSeen;
+        DateTime runStarted;
+        DateTime? gameGoneSince, wrapperGoneSince;
+        ShaderWarmup warmup;
+        string warmLast = "", warmNote = "";
+        bool warmFailed, prepStopLook, updateLook;
+        readonly Stopwatch prepWatch = new Stopwatch();
+        bool prepFrames;
+        double prepTop = -1, prepTopW, prepTopH;
+        readonly ConcurrentQueue<string> gameLines = new ConcurrentQueue<string>();
+
+        readonly DispatcherTimer saveTimer, clockTimer, writeTimer, reloadTimer, windowTimer, logTimer;
+
+        bool Shooting => App.ShotDir != null;
+
+        public MainWindow()
+        {
+            Cfg = Config.Load();
+            if (!File.Exists(Cfg.VictoryExe))
+            {
+                var found = Locate.Victory();
+                if (found.Length > 0) Cfg.VictoryExe = found;
+            }
+            if (string.IsNullOrWhiteSpace(Cfg.VictoryExe) || !File.Exists(Cfg.VictoryExe))
+                Cfg.VictoryExe = Updater.DefaultExe;
+            Loc.I.Lang = Cfg.Lang;
+            // Animations and the background slideshow are always on (no switch for them any more):
+            // a config that had them off from before gets them back.
+            Cfg.Animations = true;
+            Cfg.Slideshow = true;
+            Sfx.Enabled = Cfg.Sounds;
+
+            InitializeComponent();
+            DataContext = this;
+
+            Icon = Core.Icon.WindowIcon();
+            UpdateLogo();
+            AboutLogo.Source = Core.Icon.Render(104);
+            BootLogo.Source = Core.Icon.Render(296);
+            LaunchLogo.Source = Core.Icon.Render(264);
+            InitFrost();
+
+            saveTimer = Timer(400, () => { if (!Shooting) Cfg.Save(); });
+            clockTimer = Timer(5000, UpdateClock, repeat: true);
+            writeTimer = Timer(250, FlushSettings);
+            reloadTimer = Timer(300, ReloadSettings);
+            windowTimer = Timer(500, WatchGameWindow, repeat: true);
+            logTimer = Timer(200, FlushGameLines, repeat: true);
+
+            Cfg.PropertyChanged += OnCfgChanged;
+            Loaded += OnLoaded;
+            SourceInitialized += (s, e) => Native.StyleWindow(new WindowInteropHelper(this).Handle);
+            StateChanged += (s, e) => OnStateChanged();
+            Closing += OnClosing;
+            InitInput();
+        }
+
+        DispatcherTimer Timer(int ms, Action tick, bool repeat = false)
+        {
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms) };
+            t.Tick += (s, e) => { if (!repeat) t.Stop(); tick(); };
+            return t;
+        }
+
+        static void Restart(DispatcherTimer t) { t.Stop(); t.Start(); }
+
+        async void OnLoaded(object sender, RoutedEventArgs e)
+        {
+            Sfx.Init();
+            UpdateClock();
+            clockTimer.Start();
+            logTimer.Start();
+            StartAmbient();
+            _ = LoadBackgrounds();
+            if (Shooting) _ = BootFrames();
+            var boot = RunBoot();
+            Log(Loc.F("LogStart", Version), LogLevel.Accent);
+            WatchSettings();
+            await LoadCatalog();
+            await ApplyFirstRunDefaults();
+            UpdateTexts();
+            if (!Shooting)
+            {
+                InitUpdates();
+                _ = CheckUpdates(false);
+            }
+            else _ = ReadInstalled();
+            if (!File.Exists(Cfg.GameExe) && !Shooting) _ = FindGame(quiet: true);
+            await boot;
+            if (Shooting) await Shots();
+        }
+
+        async void OnClosing(object sender, CancelEventArgs e)
+        {
+            if (warmup != null) { try { warmup.Stop(); } catch { } }
+            // The launcher reads the game's output: closing it would break the game's pipe.
+            if (run != null && !reallyClose && !Shooting)
+            {
+                e.Cancel = true;
+                var r = await Ask(Loc.T("RunningTitle"), Loc.T("RunningText"), new[] { Loc.T("Minimize"), Loc.T("CloseBoth") }, 0);
+                if (r == 1) { reallyClose = true; run?.Stop(); Close(); }
+                else WindowState = WindowState.Minimized;
+                return;
+            }
+            saveTimer.Stop();
+            writeTimer.Stop();
+            updStop?.Cancel();
+            if (!Shooting) { Cfg.Save(); FlushSettings(); }
+            watcher?.Dispose();
+        }
+
+        // ------------------------------------------------------------------ launcher settings
+
+        void OnCfgChanged(object sender, PropertyChangedEventArgs e)
+        {
+            Restart(saveTimer);
+            switch (e.PropertyName)
+            {
+                case nameof(Config.Lang):
+                    Loc.I.Lang = Cfg.Lang;
+                    UpdateTexts();
+                    break;
+                case nameof(Config.Sounds):
+                    Sfx.Enabled = Cfg.Sounds;
+                    break;
+                case nameof(Config.Animations):
+                    StartAmbient();
+                    break;
+                case nameof(Config.Slideshow):
+                    RestartSlideshow();
+                    break;
+                case nameof(Config.BackgroundDir):
+                    _ = LoadBackgrounds();
+                    break;
+                case nameof(Config.VictoryExe):
+                    UpdateState();
+                    _ = LoadCatalog();
+                    _ = ReadInstalled();
+                    break;
+                case nameof(Config.GameExe):
+                    UpdateState();
+                    break;
+            }
+        }
+
+        /// <summary>The heading wears the launcher's GTA VI mark.</summary>
+        void UpdateLogo() => Logo.Source = Core.Icon.TopLogo();
+
+        /// <summary>Texts set from code (bound texts follow the language by themselves).</summary>
+        void UpdateTexts()
+        {
+            if (catalog != null)
+            {
+                foreach (var t in catalog.Tabs) t.RefreshTexts();
+                foreach (var i in catalog.Items) i.RefreshTexts();
+            }
+            VersionText.Text = Loc.F("VersionLine", Version);
+            UpdateState();
+            UpdateUpdates();
+        }
+
+        void UpdateClock() => Clock.Text = DateTime.Now.ToString("HH:mm");
+
+        string rowKey;
+
+        /// <summary>What Play's row shows, as far as a change of it is worth a crossfade:
+        /// Update | Skip, an update running, or anything else.</summary>
+        string RowKey()
+        {
+            if (UpdateOffered()) return "offer";
+            var victory = File.Exists(Cfg.VictoryExe);
+            if ((updating || (checking && !victory)) && warmup == null && run == null) return "update";
+            return "play";
+        }
+
+        /// <summary>Paths, the build line, the warning and the Play button. Play ⇄ Update | Skip ⇄
+        /// an update running cross-fade instead of jumping.</summary>
+        void UpdateState()
+        {
+            if (BtnPlay == null) return;
+            if (PlayWrap.IsVisible && BtnPlay.ActualWidth > 0) playWidth = BtnPlay.ActualWidth;
+            // Mid-morph the row is the animation's: what changed meanwhile is shown at its end.
+            if (morphing) { morphPending = true; return; }
+            var key = RowKey();
+            var before = rowKey;
+            rowKey = key;
+            if (before == "offer" && key != "offer" && Motion && UpdateSplit.IsVisible) MorphFromOffer(UpdateStateNow);
+            else if (before != null && before != key) CrossfadeRow(UpdateStateNow);
+            else UpdateStateNow();
+        }
+
+        void UpdateStateNow()
+        {
+            bool victory = File.Exists(Cfg.VictoryExe), game = File.Exists(Cfg.GameExe);
+            SetMark(GameMark, game);
+
+            // A new release: Update | Skip stand where Play does (Install, alone, with no victory.exe).
+            var offered = UpdateOffered();
+            var swapped = offered != (UpdateSplit.Visibility == Visibility.Visible);
+            var hadFocus = swapped && (BtnPlay.IsKeyboardFocused || BtnUpdate.IsKeyboardFocusWithin || BtnSkip.IsKeyboardFocused);
+            UpdateSplit.Visibility = offered ? Visibility.Visible : Visibility.Collapsed;
+            PlayWrap.Visibility = offered ? Visibility.Collapsed : Visibility.Visible;
+            if (offered)
+            {
+                UpdateMainText.Text = Loc.T(victory ? "UpdNow" : "UpdInstallShort");
+                UpdateMainTag.Text = victory ? Loc.F("UpdTo", latest.Tag) : "VIctory-NVIDIA " + latest.Tag;
+                BtnSkip.Visibility = victory ? Visibility.Visible : Visibility.Collapsed;
+                // Install alone (nothing to skip to): a whole pill, Play's own shape.
+                Nav.SetRound(BtnUpdate, victory ? 0 : 1);
+                BtnUpdate.MinWidth = victory ? 230 : playWidth;
+            }
+            if (hadFocus && Nav.GetKeys(this)) FocusHome();
+
+            if (victory)
+            {
+                // The release it is, and whether it carries our interface (else the file's date).
+                var culture = new CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US");
+                BuildText.Text = installed.Known
+                    ? Loc.F("BuildLine", installed.Tag + (installed.Ours ? "  ·  " + Loc.T("UpdOurs") : ""))
+                    : Loc.F("BuildLine", File.GetLastWriteTime(Cfg.VictoryExe).ToString("d MMMM yyyy", culture));
+            }
+            BuildText.Visibility = victory ? Visibility.Visible : Visibility.Collapsed;
+
+            var busy = updating || readyExe != null || updateAfterGame || checking;
+            string problem = null;
+            if (!game) problem = Loc.T("MissingGame");
+            else if (!victory && !busy && !offered) problem = updError.Length > 0 ? updError : Loc.T("MissingVictory");
+            ProblemText.Text = problem ?? "";
+            Problem.Visibility = problem != null && run == null ? Visibility.Visible : Visibility.Collapsed;
+
+            if (run != null)
+            {
+                if (prepStopLook) PrepStopLook(false);
+                PrepStopLayer.BeginAnimation(OpacityProperty, null);
+                PrepStopLayer.Opacity = 0;
+                PrepStopLayer.Visibility = Visibility.Collapsed;
+                PlayText.BeginAnimation(OpacityProperty, null);
+                PlayGlyph.BeginAnimation(OpacityProperty, null);
+                BtnPlay.Style = (Style)FindResource("PlayButton");
+                BtnPlay.IsEnabled = true;
+                PlayGlyph.Visibility = Visibility.Collapsed;
+                PlayText.Text = Loc.T(restarting ? "Restarting" : "StopShort");
+                PrepPanel.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                PrepLook(false);
+                PrepStopLook(BtnPlay.IsMouseOver);
+                return;
+            }
+            // A first update (or a missing victory.exe) takes the same card and light as a
+            // preload: the same ring runs while it downloads/builds, with the step beside it.
+            var updateBusy = updating || (checking && !victory);
+            if (updateBusy && warmup == null)
+            {
+                if (!updateLook)
+                {
+                    updateLook = true;
+                    if (prepStopLook) PrepStopLook(false);
+                    PrepStopLayer.BeginAnimation(OpacityProperty, null);
+                    PrepStopLayer.Opacity = 0;
+                    PrepStopLayer.Visibility = Visibility.Collapsed;
+                    PlayText.BeginAnimation(OpacityProperty, null);
+                    PlayGlyph.BeginAnimation(OpacityProperty, null);
+                    BtnPlay.Style = (Style)FindResource("PlayButton");
+                    PrepLook(true);
+                }
+                BtnPlay.IsEnabled = true;
+                BtnPlay.ToolTip = Loc.T("UpdButtonHint");
+                PlayGlyph.Visibility = Visibility.Collapsed;
+                PlayText.Text = Loc.T("UpdButton");
+                PrepPanel.Visibility = Visibility.Visible;
+                PrepPanel.ToolTip = updStep.Length > 0 ? updStep : null;
+                PrepStage.Text = Loc.T(updating ? "UpdTitle" : "UpdCheckingTitle");
+                PrepCount.Text = updStep.Length > 0 ? updStep : Loc.T("UpdPleaseWait");
+                PrepEta.Text = UpdateEtaText();
+                PrepEta.Visibility = Visibility.Visible;
+                PrepElapsed.Text = Loc.T("UpdBackground");
+                PrepElapsed.Visibility = Visibility.Visible;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                PrepBar.Visibility = Visibility.Collapsed;
+                UpdateLine.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (updateLook)
+            {
+                updateLook = false;
+                PrepLook(false);
+                PrepPanel.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                PrepBar.Visibility = Visibility.Visible;
+            }
+            if (warmup != null)
+            {
+                BtnPlay.IsEnabled = true;
+                PrepPanel.Visibility = Visibility.Visible;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                PrepEta.Visibility = Visibility.Visible;
+                PrepElapsed.Visibility = Visibility.Visible;
+                PrepStopLook(BtnPlay.IsMouseOver);
+                return;
+            }
+            if (offered)
+            {
+                PrepPanel.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (prepStopLook) PrepStopLook(false);
+            PlayText.BeginAnimation(OpacityProperty, null);
+            PlayGlyph.BeginAnimation(OpacityProperty, null);
+            BtnPlay.ClearValue(FrameworkElement.ToolTipProperty);
+            BtnPlay.IsEnabled = victory && game;
+            PlayGlyph.Visibility = Visibility.Collapsed;
+            PlayText.Text = Loc.T("Play");
+            PrepLook(false);
+            if (victory && game && WarmNeeded() && warmNote.Length > 0)
+            {
+                PrepPanel.Visibility = Visibility.Visible;
+                PrepAgain.Content = Loc.T(warmFailed ? "WarmRetry" : "WarmResume");
+                PrepAgain.Visibility = Visibility.Visible;
+                PrepEta.Visibility = Visibility.Collapsed;
+                PrepElapsed.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                PrepPanel.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                PrepEta.Visibility = Visibility.Visible;
+                PrepElapsed.Visibility = Visibility.Visible;
+            }
+        }
+
+        void Play_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (warmup != null || run != null) PrepStopLook(true);
+        }
+
+        void Play_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            if (prepStopLook) PrepStopLook(false);
+        }
+
+        /// <summary>Under the pointer the pill turns red with the stop square, fading in over
+        /// whatever was under it (the loading light, or "Playing"); away from it, it fades back.</summary>
+        void PrepStopLook(bool on)
+        {
+            if (BtnPlay == null || prepStopLook == on) return;
+            prepStopLook = on;
+            void ScaleLight(double to)
+            {
+                if (!(PrepLight.RenderTransform is ScaleTransform s)) return;
+                var ease = new QuadraticEase { EasingMode = EasingMode.EaseOut };
+                s.BeginAnimation(ScaleTransform.ScaleXProperty,
+                    new DoubleAnimation(s.ScaleX, to, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+                s.BeginAnimation(ScaleTransform.ScaleYProperty,
+                    new DoubleAnimation(s.ScaleY, to, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+            }
+            if (on)
+            {
+                if (BtnPlay.Style != (Style)FindResource("PrepPlainButton"))
+                    BtnPlay.Style = (Style)FindResource("PrepPlainButton");
+                ScaleLight(0.95);
+                PrepLight.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(PrepLight.Opacity, 0, TimeSpan.FromMilliseconds(180))
+                    {
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    });
+                PrepStopLayer.Visibility = Visibility.Visible;
+                var from = PrepStopLayer.Opacity;
+                PrepStopLayer.BeginAnimation(OpacityProperty,
+                    new DoubleAnimation(from, 1, TimeSpan.FromMilliseconds(170))
+                    {
+                        EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                    });
+                PlayText.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(90)));
+                BtnPlay.ToolTip = Loc.T(run != null ? "StopGameHint" : "WarmStopHint");
+            }
+            else
+            {
+                PlayText.BeginAnimation(OpacityProperty, null);
+                if (warmup != null)
+                {
+                    ScaleLight(1);
+                    PrepLight.BeginAnimation(OpacityProperty,
+                        new DoubleAnimation(PrepLight.Opacity, 1, TimeSpan.FromMilliseconds(180))
+                        {
+                            EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                        });
+                }
+                var fade = new DoubleAnimation(PrepStopLayer.Opacity, 0, TimeSpan.FromMilliseconds(180))
+                {
+                    EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },
+                };
+                fade.Completed += (s, e) =>
+                {
+                    if (prepStopLook) return;
+                    PrepStopLayer.BeginAnimation(OpacityProperty, null);
+                    PrepStopLayer.Opacity = 0;
+                    PrepStopLayer.Visibility = Visibility.Collapsed;
+                    BtnPlay.Style = (Style)FindResource("PlayButton");
+                };
+                PrepStopLayer.BeginAnimation(OpacityProperty, fade);
+                if (warmup != null) BtnPlay.ToolTip = Loc.T("WarmStopHint");
+                else BtnPlay.ClearValue(FrameworkElement.ToolTipProperty);
+            }
+        }
+
+        void SetMark(TextBlock mark, bool ok)
+        {
+            mark.Text = ok ? "" : "";
+            mark.Foreground = (System.Windows.Media.Brush)FindResource(ok ? "Good" : "Bad");
+        }
+
+        // ------------------------------------------------------------------ game settings
+
+        async Task LoadCatalog()
+        {
+            var load = ++catalogLoads;
+            var c = await MenuCatalog.Load(Cfg.VictoryExe);
+            if (load != catalogLoads) return;   // a newer load started meanwhile
+            foreach (var s in byVar.Values) s.Changed -= OnSettingChanged;
+            byVar.Clear();
+            foreach (var s in c.Items)
+            {
+                if (byVar.ContainsKey(s.Var)) continue;
+                byVar[s.Var] = s;
+                s.Changed += OnSettingChanged;
+            }
+            catalog = c;
+            LoadValues(GameSettings.Read());
+            GameTabs.Clear();
+            ArrangeTabs();
+            QuickItems.Clear();
+            foreach (var v in QuickVars)
+                if (byVar.TryGetValue(v, out var s)) QuickItems.Add(s);
+        }
+
+        void LoadValues(Dictionary<string, string> file)
+        {
+            foreach (var s in byVar.Values)
+                s.Load(file.TryGetValue(s.Var, out var v) ? v : null);
+        }
+
+        bool Shown(MenuSetting s)
+        {
+            if (s.Opens) return false;   // the key bindings: only in the game, where the keys are
+            if (s.Only is KeyValuePair<string, string> only)
+                return byVar.TryGetValue(only.Key, out var other) && other.Value == only.Value;
+            return true;
+        }
+
+        /// <summary>The Game tab's cards and rows, changed in place so focus stays where it is.</summary>
+        void ArrangeTabs()
+        {
+            if (catalog == null) return;
+            var tabs = new List<MenuTab>();
+            foreach (var t in catalog.Tabs)
+            {
+                var items = catalog.Items.Where(i => i.Tab == t.Id && byVar.TryGetValue(i.Var, out var s) && s == i && Shown(i)).ToList();
+                Sync(t.Items, items);
+                if (items.Count > 0) tabs.Add(t);
+            }
+            Sync(GameTabs, tabs);
+        }
+
+        static void Sync<T>(ObservableCollection<T> have, List<T> want)
+        {
+            for (int i = have.Count - 1; i >= 0; i--)
+                if (!want.Contains(have[i])) have.RemoveAt(i);
+            for (int i = 0; i < want.Count; i++)
+                if (i >= have.Count || !Equals(have[i], want[i])) have.Insert(i, want[i]);
+        }
+
+        void OnSettingChanged(MenuSetting s)
+        {
+            pending[s.Var] = s.Value;
+            // Mouse and keyboard work only with the cursor captured.
+            if (s.Var == "VICTORY_MNK" && s.IsOn && byVar.TryGetValue("VICTORY_MOUSE_CAPTURE", out var capture) && !capture.IsOn)
+                capture.IsOn = true;
+            if (catalog != null && catalog.Items.Any(i => i.Only?.Key == s.Var)) ArrangeTabs();
+            Restart(writeTimer);
+            if (run != null && !changedWhileRunning)
+            {
+                changedWhileRunning = true;
+                Toast(Loc.T("ChangedNote"), LogLevel.Info);
+            }
+        }
+
+        void FlushSettings()
+        {
+            if (pending.Count == 0 || Shooting) return;
+            try
+            {
+                GameSettings.Write(pending);
+                pending.Clear();
+            }
+            catch (Exception ex)
+            {
+                // The game may be writing it this moment: try again shortly.
+                Log(ex.Message, LogLevel.Warn);
+                Restart(writeTimer);
+            }
+        }
+
+        /// <summary>The game's menu saved: show what it wrote.</summary>
+        void ReloadSettings()
+        {
+            if (catalog == null) return;
+            if (pending.Count > 0) { Restart(reloadTimer); return; }
+            LoadValues(GameSettings.Read());
+            ArrangeTabs();
+        }
+
+        void WatchSettings()
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(GameSettings.FilePath);
+                Directory.CreateDirectory(dir);
+                var name = Path.GetFileName(GameSettings.FilePath);
+                bool Ours(string n) => string.Equals(n, name, StringComparison.OrdinalIgnoreCase);
+                void Poke() => Dispatcher.BeginInvoke(new Action(() => Restart(reloadTimer)));
+                watcher = new FileSystemWatcher(dir)
+                {
+                    NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size,
+                    IncludeSubdirectories = false,
+                };
+                watcher.Changed += (s, e) => { if (Ours(e.Name)) Poke(); };
+                watcher.Created += (s, e) => { if (Ours(e.Name)) Poke(); };
+                watcher.Deleted += (s, e) => { if (Ours(e.Name)) Poke(); };
+                watcher.Renamed += (s, e) => { if (Ours(e.Name) || Ours(e.OldName)) Poke(); };
+                watcher.EnableRaisingEvents = true;
+            }
+            catch (Exception ex) { Log(ex.Message, LogLevel.Warn); }
+        }
+
+        /// <summary>The first start turns the game's mouse and keyboard on, unless the file says otherwise.</summary>
+        /// <summary>The first start fills in a preset for this PC's card and screen, but only
+        /// when the game's settings file is new: a file already there is the player's own.</summary>
+        async Task ApplyFirstRunDefaults()
+        {
+            if (Cfg.GameDefaultsApplied || catalog == null || Shooting) return;
+            Cfg.GameDefaultsApplied = true;
+            Cfg.Save();
+            var file = GameSettings.Read();
+            if (file.Count == 0)
+            {
+                var hw = await Task.Run(() => HardwareProfile.Detect());
+                ApplyPreset(RecommendedPreset.Build(hw), false);
+                return;
+            }
+            if (!file.ContainsKey("VICTORY_MNK") && byVar.TryGetValue("VICTORY_MNK", out var mnk)) mnk.IsOn = true;
+        }
+
+        void ApplyPreset(RecommendedPreset preset, bool notify)
+        {
+            foreach (var kv in preset.Values)
+            {
+                if (!byVar.TryGetValue(kv.Key, out var setting)) continue;
+                if (!setting.Values.Any(v => v.Value == kv.Value)) continue;
+                setting.Set(kv.Value);
+            }
+            FlushSettings();
+            if (notify) Toast(Loc.F("RecApplied", preset.Summary), LogLevel.Good);
+        }
+
+        async void Recommend_Click(object sender, RoutedEventArgs e)
+        {
+            var hw = await Task.Run(() => HardwareProfile.Detect());
+            ApplyPreset(RecommendedPreset.Build(hw), true);
+        }
+
+        void Toggle_Click(object sender, RoutedEventArgs e) => Sfx.Play(Sound.Toggle);
+
+        void Step(object sender, int by)
+        {
+            if ((sender as FrameworkElement)?.DataContext is MenuSetting s)
+            {
+                s.Step(by);
+                Sfx.Play(Sound.Toggle);
+            }
+        }
+
+        void StepPrev_Click(object sender, RoutedEventArgs e) => Step(sender, -1);
+        void StepNext_Click(object sender, RoutedEventArgs e) => Step(sender, 1);
+        void Quick_Click(object sender, RoutedEventArgs e) => Step(sender, 1);
+
+        async void ResetGame_Click(object sender, RoutedEventArgs e)
+        {
+            if (catalog == null) return;
+            if (await Ask(Loc.T("ResetAllTitle"), Loc.T("ResetAllText"), new[] { Loc.T("ResetAll"), Loc.T("Cancel") }, 1) != 0) return;
+            writeTimer.Stop();
+            pending.Clear();
+            if (Shooting) return;
+            try { GameSettings.Write(byVar.Keys.ToDictionary(k => k, k => (string)null)); }
+            catch (Exception ex) { Toast(ex.Message, LogLevel.Bad); }
+            LoadValues(GameSettings.Read());
+            ArrangeTabs();
+        }
+
+        void OpenGameFile_Click(object sender, RoutedEventArgs e)
+        {
+            FlushSettings();
+            Proc.Open(File.Exists(GameSettings.FilePath) ? GameSettings.FilePath : Path.GetDirectoryName(GameSettings.FilePath));
+        }
+
+        // ------------------------------------------------------------------ the game
+
+        void StartWarm()
+        {
+            var w = new ShaderWarmup();
+            w.Line += line => Dispatcher.BeginInvoke(new Action(() => OnWarmLine(line)));
+            w.Error += line => Dispatcher.BeginInvoke(new Action(() => Log(line, LogLevel.Info)));
+            w.Exited += code => Dispatcher.BeginInvoke(new Action(() => OnWarmExit(w, code)));
+            warmup = w;
+            warmNote = warmLast = "";
+            warmFailed = false;
+            PlayText.Text = "0%";
+            PlayGlyph.Visibility = Visibility.Collapsed;
+            PrepPanel.Visibility = Visibility.Visible;
+            PrepPanel.ToolTip = null;
+            PrepStage.Text = Loc.T("PrepStarting");
+            PrepCount.Text = "";
+            PrepEta.Text = Loc.T("PrepEtaSoon");
+            PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
+            PrepEta.Visibility = Visibility.Visible;
+            PrepElapsed.Visibility = Visibility.Visible;
+            PrepAgain.Visibility = Visibility.Collapsed;
+            PrepBar.Value = 0;
+            PrepLook(true);
+            BtnPlay.IsEnabled = true;
+            BtnPlay.ToolTip = Loc.T("WarmStopHint");
+            PrepStopLook(BtnPlay.IsMouseOver);
+            Log(Loc.T("WarmRunning"), LogLevel.Accent);
+            if (!w.Start(Cfg.VictoryExe, Cfg.GameExe, Math.Max(1, Environment.ProcessorCount / 2)))
+            {
+                warmup = null;
+                warmFailed = true;
+                warmNote = Loc.T("WarmFailedPlay");
+                PrepStage.Text = Loc.T("WarmFailed");
+                PrepLook(false);
+                UpdateState();
+                Toast(Loc.T("WarmFailed"), LogLevel.Bad);
+            }
+        }
+
+        void PrepAgain_Click(object sender, RoutedEventArgs e)
+        {
+            if (warmup == null) StartWarm();
+        }
+
+        void StopWarm()
+        {
+            if (warmup == null) return;
+            try { warmup.Stop(); } catch { }
+        }
+
+        /// <summary>The light around Play while shaders are prepared: one glowing dash that runs
+        /// around the pill, stretching and shrinking as it goes.</summary>
+        void PrepLook(bool on)
+        {
+            if (on)
+            {
+                PrepLight.BeginAnimation(OpacityProperty, null);
+                PrepLight.Visibility = Visibility.Visible;
+                PrepLight.Opacity = 1;
+                if (PrepLight.RenderTransform is ScaleTransform s)
+                {
+                    s.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    s.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    s.ScaleX = s.ScaleY = 1;
+                }
+                PrepHalo.Visibility = Visibility.Visible;
+                PrepGlow.Visibility = Visibility.Visible;
+                if (!prepFrames)
+                {
+                    CompositionTarget.Rendering += PrepFrame;
+                    prepFrames = true;
+                }
+                prepWatch.Restart();
+                PrepTick();
+            }
+            else
+            {
+                if (prepFrames)
+                {
+                    CompositionTarget.Rendering -= PrepFrame;
+                    prepFrames = false;
+                }
+                PrepLight.BeginAnimation(OpacityProperty, null);
+                PrepLight.Visibility = Visibility.Collapsed;
+                PrepLight.Opacity = 0;
+                if (PrepLight.RenderTransform is ScaleTransform s)
+                {
+                    s.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    s.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    s.ScaleX = s.ScaleY = 1;
+                }
+                PrepGlow.Visibility = Visibility.Collapsed;
+                PrepHalo.Visibility = Visibility.Collapsed;
+                PrepGlow.Opacity = 0.9;
+                PrepGlow.StrokeDashOffset = 0;
+                PrepHalo.Opacity = 0;
+            }
+        }
+
+        void PrepFrame(object sender, EventArgs e) => PrepTick();
+
+        void PrepTick()
+        {
+            if (PrepLight.Visibility != Visibility.Visible) return;
+            var t = prepWatch.Elapsed.TotalSeconds;
+            var w = PrepGlow.ActualWidth > 1 ? PrepGlow.ActualWidth : 270;
+            var h = PrepGlow.ActualHeight > 1 ? PrepGlow.ActualHeight : 72;
+            const double r = 36;
+            var perimeter = 2 * (w - 2 * r) + 2 * (h - 2 * r) + 2 * Math.PI * r;
+            var cycle = Math.Max(1, perimeter / Math.Max(1, PrepGlow.StrokeThickness));
+            var u = (t % 2.4) / 2.4;
+            var head = 1.3 * u * u * u - 3.3 * u * u + 3.0 * u;
+            var tail = 0.0;
+            const double chaseAt = 0.5;
+            if (u > chaseAt)
+            {
+                var s = (u - chaseAt) / (1 - chaseAt);
+                tail = 0.35 * s + 0.65 * s * s;
+            }
+            var len = Math.Max(0, head - tail);
+            var dash = Math.Max(0.01, len * cycle);
+            PrepGlow.StrokeDashArray = new DoubleCollection { dash, Math.Max(1, cycle - dash) };
+            PrepGlow.StrokeDashOffset = -(((PrepTopCenter(w, h) + tail) % 1.0) * cycle);
+            var glow = 0.5 + 0.5 * Math.Sin(t * 2.8);
+            PrepGlow.Opacity = 0.62 + 0.38 * glow;
+            PrepHalo.Opacity = 0.14 + 0.24 * glow;
+        }
+
+        /// <summary>The top centre of the pill as a fraction of its edge, where a run begins.</summary>
+        double PrepTopCenter(double w, double h)
+        {
+            if (prepTop >= 0 && Math.Abs(prepTopW - w) < 0.5 && Math.Abs(prepTopH - h) < 0.5) return prepTop;
+            var geo = PathGeometry.CreateFromGeometry(new RectangleGeometry(new Rect(0, 0, w, h), 36, 36));
+            var best = 0.0;
+            var nearest = double.MaxValue;
+            for (int i = 0; i <= 1000; i++)
+            {
+                var f = i / 1000.0;
+                geo.GetPointAtFractionLength(f, out var p, out _);
+                var d = Math.Abs(p.X - w / 2) + Math.Abs(p.Y);
+                if (d < nearest) { nearest = d; best = f; }
+            }
+            prepTop = best;
+            prepTopW = w;
+            prepTopH = h;
+            return best;
+        }
+
+        void OnWarmLine(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return;
+            warmLast = line;
+            PrepPanel.ToolTip = line;
+            Log(line, LogLevel.Info);
+
+            Match m;
+            if ((m = Regex.Match(line, @"(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+) %, (\d+) % of bytes\), (\d+) s")).Success)
+            {
+                var shaders = long.Parse(m.Groups[1].Value);
+                var file = int.Parse(m.Groups[2].Value);
+                var files = int.Parse(m.Groups[3].Value);
+                var filePct = double.Parse(m.Groups[4].Value);
+                var secs = double.Parse(m.Groups[6].Value);
+                PrepStage.Text = Loc.T("PrepShaders");
+                PrepCount.Text = Loc.F("PrepFile", file, files) + " · " + Loc.F("PrepShadersN", shaders.ToString("N0"))
+                    + (shaders > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (shaders / secs).ToString("0.0")) : "");
+                ShowPrep(filePct, secs);
+                return;
+            }
+            if ((m = Regex.Match(line, @"^(\d+) of (\d+), (\d+) s$")).Success)
+            {
+                var done = long.Parse(m.Groups[1].Value);
+                var all = long.Parse(m.Groups[2].Value);
+                var secs = double.Parse(m.Groups[3].Value);
+                PrepStage.Text = Loc.T("PrepPipelines");
+                PrepCount.Text = Loc.F("PrepPipesN", done.ToString("N0"), all.ToString("N0"))
+                    + (done > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (done / secs).ToString("0.0")) : "");
+                ShowPrep(all > 0 ? done * 100.0 / all : 0, secs);
+                return;
+            }
+            if ((m = Regex.Match(line, @"(\d+) pipelines known,.*?(\d+) to make")).Success)
+            {
+                var all = long.Parse(m.Groups[2].Value);
+                PrepStage.Text = Loc.T("PrepPipelines");
+                PrepCount.Text = Loc.F("PrepPipesN", "0", all.ToString("N0"));
+                PlayText.Text = "0%";
+                PrepEta.Text = Loc.T("PrepEtaSoon");
+                PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
+                PrepBar.Value = 0;
+                return;
+            }
+            if ((m = Regex.Match(line, @"(\d+) shaders in the cache, (\d+) do not translate, (\d+) s")).Success)
+            {
+                var shaders = long.Parse(m.Groups[1].Value);
+                var failed = long.Parse(m.Groups[2].Value);
+                PrepStage.Text = Loc.T("PrepShaders");
+                PrepCount.Text = Loc.F("PrepShadersN", shaders.ToString("N0")) + (failed > 0 ? " · " + failed + " ✕" : "");
+                PlayText.Text = "100%";
+                PrepBar.Value = 100;
+                return;
+            }
+        }
+
+        void ShowPrep(double percent, double seconds)
+        {
+            percent = Math.Max(0, Math.Min(100, percent));
+            PlayText.Text = percent.ToString("0") + "%";
+            PrepBar.Value = percent;
+            var elapsed = TimeSpan.FromSeconds(Math.Max(0, seconds));
+            PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(elapsed));
+            if (percent >= 1 && seconds > 1)
+            {
+                var left = TimeSpan.FromSeconds(seconds * (100 - percent) / percent);
+                PrepEta.Text = Loc.F("PrepEta", PrepClock(left));
+            }
+            else
+            {
+                PrepEta.Text = Loc.T("PrepEtaSoon");
+            }
+        }
+
+        static string PrepClock(TimeSpan t)
+        {
+            if (t.TotalHours >= 1) return $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}";
+            return $"{t.Minutes}:{t.Seconds:00}";
+        }
+
+        void OnWarmExit(ShaderWarmup w, int code)
+        {
+            if (w != warmup) return;
+            warmup = null;
+            PrepStopLook(false);
+            PrepLook(false);
+            void Prepared(bool ok)
+            {
+                PrepStage.Text = Loc.T(ok ? "PrepPaused" : "PrepFailed");
+                PrepEta.Visibility = Visibility.Collapsed;
+                PrepElapsed.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Visible;
+            }
+            if (w.Stopped)
+            {
+                warmFailed = false;
+                warmNote = Loc.T("WarmStoppedPlay");
+                Prepared(true);
+                Log(warmNote, LogLevel.Warn);
+            }
+            else if (code == 0)
+            {
+                MarkWarm();
+                warmFailed = false;
+                warmNote = "";
+                PrepPanel.Visibility = Visibility.Collapsed;
+                PrepAgain.Visibility = Visibility.Collapsed;
+                Log(Loc.T("WarmReady"), LogLevel.Good);
+                Toast(Loc.T("WarmReady"), LogLevel.Good);
+            }
+            else
+            {
+                warmFailed = true;
+                warmNote = Loc.T("WarmFailedPlay");
+                Prepared(false);
+                Log(warmLast.Length > 0 ? warmLast : Loc.F("WarmFailed") + " (" + code + ")", LogLevel.Bad);
+                Toast(Loc.T("WarmFailed"), LogLevel.Bad);
+            }
+            UpdateState();
+        }
+
+        /// <summary>The build was installed but its shaders/pipelines were not prepared here.</summary>
+        bool WarmNeeded()
+        {
+            if (!installed.Known) return false;
+            var marker = WarmMarker();
+            return marker == null || !File.Exists(marker);
+        }
+
+        /// <summary>The mark of "prepared for this build"; null until the build is known.</summary>
+        string WarmMarker()
+        {
+            if (!installed.Known) return null;
+            var safe = new string(installed.Name.Select(c => char.IsLetterOrDigit(c) || c == '.' || c == '-' || c == '_' ? c : '_').ToArray());
+            return safe.Length == 0 ? null : Path.Combine(Config.Dir, "warmed", safe);
+        }
+
+        void MarkWarm()
+        {
+            var marker = WarmMarker();
+            if (marker == null) return;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(marker));
+                File.WriteAllText(marker, installed.Name + "\r\n" + DateTime.Now.ToString("o") + "\r\n");
+            }
+            catch { }
+        }
+
+        void Play_Click(object sender, RoutedEventArgs e)
+        {
+            if (updating || (checking && !File.Exists(Cfg.VictoryExe)))
+            {
+                Toast(Loc.T("UpdWait"), LogLevel.Info);
+                return;
+            }
+            if (warmup != null)
+            {
+                StopWarm();
+                return;
+            }
+            if (run != null)
+            {
+                if (!WrapperExited(run)) { _ = StopGame(); return; }
+                EndRun(run);
+            }
+            if (!File.Exists(Cfg.VictoryExe) || !File.Exists(Cfg.GameExe))
+            {
+                Sfx.Play(Sound.Error);
+                Fix_Click(sender, e);
+                return;
+            }
+            if (WarmNeeded() && warmNote.Length == 0)
+            {
+                StartWarm();
+                return;
+            }
+            writeTimer.Stop();
+            FlushSettings();
+            changedWhileRunning = false;
+            StartGame(preload: false);
+        }
+
+        void StartGame(bool preload, bool clear = false)
+        {
+            var r = new GameRun();
+            r.Line += line => gameLines.Enqueue(line);
+            r.Exited += code => Dispatcher.BeginInvoke(new Action(() => OnGameExit(r, code)));
+            runStarted = DateTime.UtcNow;
+            gameShown = gameSeen = false;
+            gameGoneSince = wrapperGoneSince = null;
+            Log(Loc.F("LogLaunch", Cfg.GameExe + (preload ? "  (preload)" : clear ? "  (clear shaders)" : "")), LogLevel.Accent);
+            // On screen (not away while the game plays): the start is shown until its window is up.
+            if (WindowState != WindowState.Minimized)
+                ShowLaunch(Loc.T(restarting ? "Restarting" : "Starting"), preload ? Loc.T("PreloadNote") : clear ? Loc.T("ClearNote") : null);
+            try
+            {
+                if (!r.Start(Cfg.VictoryExe, Cfg.GameExe, Cfg.Lang, Core.Icon.File(), Core.Icon.MenuFile(), preload, Cfg.Animations, clear)) throw new Exception("victory.exe");
+            }
+            catch (Exception ex)
+            {
+                run = null;
+                restarting = false;
+                gameShown = gameSeen = false;
+                gameGoneSince = wrapperGoneSince = null;
+                HideLaunch();
+                Log(Loc.F("LaunchFailed", ex.Message), LogLevel.Bad);
+                Toast(Loc.F("LaunchFailed", ex.Message), LogLevel.Bad);
+                UpdateState();
+                return;
+            }
+            run = r;
+            restarting = false;
+            Sfx.Play(Sound.Launch);
+            UpdateState();
+            windowTimer.Start();
+        }
+
+        /// <summary>Once the game's window is up: bring it forward and get out of its way. Keeps
+        /// watching: if the game is ended outside the launcher, the run is let go (and a stuck
+        /// victory.exe stopped), so Play works again.</summary>
+        void WatchGameWindow()
+        {
+            var r = run;
+            var p = r?.Process;
+            if (p == null) { windowTimer.Stop(); return; }
+            try
+            {
+                p.Refresh();
+                if (p.HasExited)
+                {
+                    // Let the Exited event deliver its code first (76 is "preload and start
+                    // again"): only a wrapper that stays gone without it is a stale run.
+                    if (!wrapperGoneSince.HasValue) wrapperGoneSince = DateTime.UtcNow;
+                    else if (DateTime.UtcNow - wrapperGoneSince.Value >= TimeSpan.FromSeconds(2)) EndRun(r);
+                    return;
+                }
+                wrapperGoneSince = null;
+                var hwnd = p.MainWindowHandle;
+                if (!gameShown && hwnd != IntPtr.Zero)
+                {
+                    gameShown = true;
+                    Native.SetForegroundWindow(hwnd);
+                    LaunchText.Text = Loc.T("Playing");
+                    if (Cfg.HideWhilePlaying && !Shooting) StepAside();
+                    else HideLaunch();
+                }
+                var alive = GameProcessRunning();
+                if (!gameSeen && alive)
+                {
+                    gameSeen = true;
+                    gameGoneSince = null;
+                }
+                else if (gameSeen && !alive)
+                {
+                    // Give the wrapper its moment to exit (a menu restart exits with 75-77).
+                    if (!gameGoneSince.HasValue) gameGoneSince = DateTime.UtcNow;
+                    else if (DateTime.UtcNow - gameGoneSince.Value >= TimeSpan.FromSeconds(2)) EndRun(r);
+                }
+                else if (gameSeen)
+                {
+                    gameGoneSince = null;
+                }
+            }
+            catch { windowTimer.Stop(); }
+        }
+
+        /// <summary>The game is gone while victory.exe still runs: let go of the run and stop the
+        /// wrapper, so the launcher can start the game again.</summary>
+        void EndRun(GameRun r)
+        {
+            if (r == null || r != run) return;
+            run = null;
+            restarting = false;
+            gameShown = gameSeen = false;
+            gameGoneSince = wrapperGoneSince = null;
+            windowTimer.Stop();
+            FlushGameLines();
+            Log(Loc.T("GameGone"), LogLevel.Warn);
+            try { r.Stop(); } catch { }
+            UpdateState();
+            ComeBack();
+            UpdatesAfterGame();
+        }
+
+        /// <summary>The game process in the config is running: one started with this run (or, when
+        /// its start time cannot be read, the one whose file is that path).</summary>
+        bool GameProcessRunning()
+        {
+            try
+            {
+                var name = Path.GetFileNameWithoutExtension(Cfg.GameExe);
+                if (string.IsNullOrEmpty(name)) return false;
+                foreach (var p in Process.GetProcessesByName(name))
+                {
+                    try
+                    {
+                        try
+                        {
+                            if (p.StartTime.ToUniversalTime() >= runStarted.AddSeconds(-5)) return true;
+                        }
+                        catch
+                        {
+                            if (string.Equals(p.MainModule?.FileName, Cfg.GameExe, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                    }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch { return true; }   // cannot look: do not end a run on a guess
+            return false;
+        }
+
+        /// <summary>Whether the wrapper process is gone (a stale run to let go before Play).</summary>
+        static bool WrapperExited(GameRun r)
+        {
+            try
+            {
+                var p = r?.Process;
+                if (p == null) return true;
+                p.Refresh();
+                return p.HasExited;
+            }
+            catch { return true; }
+        }
+
+        async void OnGameExit(GameRun r, int code)
+        {
+            if (r != run) return;
+            windowTimer.Stop();
+            FlushGameLines();
+            Log(Loc.F("LogExited", code), code == 0 || GameRun.IsRestart(code) ? LogLevel.Info : LogLevel.Warn);
+            // SAVE AND RESTART (and PRELOAD, CLEAR SHADER CACHE) in the game's menu: start it again.
+            if (GameRun.IsRestart(code) && !reallyClose)
+            {
+                restarting = true;
+                Log(Loc.T("Restarting"), LogLevel.Accent);
+                UpdateState();
+                await Task.Delay(400);
+                if (run != r) return;
+                FlushSettings();
+                ComeBack();
+                StartGame(preload: code == GameRun.RestartPreload, clear: code == GameRun.RestartClear);
+                return;
+            }
+            run = null;
+            restarting = false;
+            gameShown = gameSeen = false;
+            gameGoneSince = wrapperGoneSince = null;
+            UpdateState();
+            ComeBack();
+            UpdatesAfterGame();
+        }
+
+        async Task StopGame()
+        {
+            if (run == null) return;
+            if (await Ask(Loc.T("StopTitle"), Loc.T("StopText"), new[] { Loc.T("StopGame"), Loc.T("Cancel") }, 1) == 0)
+                run?.Stop();
+        }
+
+        async void StopGame_Click(object sender, RoutedEventArgs e) => await StopGame();
+
+        // ------------------------------------------------------------------ paths
+
+        async void Fix_Click(object sender, RoutedEventArgs e)
+        {
+            // No victory.exe: the launcher gets one itself (the newest release, with our interface).
+            if (!File.Exists(Cfg.VictoryExe))
+            {
+                if (latest == null) await CheckUpdates(true);
+                if (latest != null) await Update();
+                return;
+            }
+            if (File.Exists(Cfg.GameExe)) return;
+            await FindGame(quiet: false);
+            if (!File.Exists(Cfg.GameExe)) BrowseGame_Click(sender, e);
+        }
+
+        string PickExe(string current, string name)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Filter = name + "|" + name + "|*.exe|*.exe",
+                FileName = name,
+                CheckFileExists = true,
+            };
+            try
+            {
+                var dir = Path.GetDirectoryName(current);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+            }
+            catch { }
+            return dlg.ShowDialog(this) == true ? dlg.FileName : null;
+        }
+
+        void BrowseVictory_Click(object sender, RoutedEventArgs e)
+        {
+            var p = PickExe(Cfg.VictoryExe, "victory.exe");
+            if (p != null) Cfg.VictoryExe = p;
+        }
+
+        void BrowseGame_Click(object sender, RoutedEventArgs e)
+        {
+            var p = PickExe(Cfg.GameExe, Locate.GameName);
+            if (p != null) Cfg.GameExe = p;
+        }
+
+        void FindGame_Click(object sender, RoutedEventArgs e) => _ = FindGame(quiet: false);
+
+        async Task FindGame(bool quiet)
+        {
+            if (finding) return;
+            finding = true;
+            BtnFind.IsEnabled = false;
+            Log(Loc.T("Searching"));
+            if (!quiet) Toast(Loc.T("Searching"), LogLevel.Info);
+            var path = await Locate.Game();
+            finding = false;
+            BtnFind.IsEnabled = true;
+            if (path.Length > 0)
+            {
+                Cfg.GameExe = path;
+                Log(Loc.F("GameFound", path), LogLevel.Good);
+                if (!quiet) Toast(Loc.F("GameFound", path), LogLevel.Good);
+            }
+            else
+            {
+                Log(Loc.T("GameNotFound"), LogLevel.Warn);
+                if (!quiet) Toast(Loc.T("GameNotFound"), LogLevel.Warn);
+            }
+        }
+
+        void OpenBg_Click(object sender, RoutedEventArgs e)
+        {
+            try { Directory.CreateDirectory(Cfg.BackgroundFolder); } catch { }
+            Proc.Open(Cfg.BackgroundFolder);
+        }
+
+        void OpenConfig_Click(object sender, RoutedEventArgs e)
+        {
+            Cfg.Save();
+            Proc.Open(Config.FilePath);
+        }
+
+        // ------------------------------------------------------------------ log
+
+        public void Log(string text, LogLevel level = LogLevel.Info)
+        {
+            LogEntries.Add(new LogEntry(text, level));
+            while (LogEntries.Count > 500) LogEntries.RemoveAt(0);
+            if (PageLog.Visibility == Visibility.Visible && LogScroll.VerticalOffset >= LogScroll.ScrollableHeight - 40)
+                LogScroll.ScrollToEnd();
+        }
+
+        /// <summary>The game's output, a batch at a time.</summary>
+        void FlushGameLines()
+        {
+            for (int n = 0; n < 300 && gameLines.TryDequeue(out var line); n++)
+            {
+                var l = line.ToLowerInvariant();
+                Log(line, l.Contains("panic") || l.Contains("error") ? LogLevel.Bad : l.Contains("warn") ? LogLevel.Warn : LogLevel.Info);
+            }
+        }
+
+        public void ReportCrash(Exception ex)
+        {
+            Log(ex.GetType().Name + ": " + ex.Message, LogLevel.Bad);
+            Toast(ex.Message, LogLevel.Bad);
+        }
+
+        void CopyLog_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                Clipboard.SetText(string.Join("\r\n", LogEntries.Select(l => l.Time + "  " + l.Text)));
+                Toast(Loc.T("Copied"), LogLevel.Good);
+            }
+            catch { }
+        }
+
+        void ClearLog_Click(object sender, RoutedEventArgs e) => LogEntries.Clear();
+
+        void OpenGameLogs_Click(object sender, RoutedEventArgs e)
+        {
+            var dir = Path.Combine(Path.GetDirectoryName(GameSettings.FilePath), "logs");
+            Proc.Open(Directory.Exists(dir) ? dir : Path.GetDirectoryName(GameSettings.FilePath));
+        }
+    }
+}

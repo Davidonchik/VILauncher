@@ -1,0 +1,206 @@
+﻿// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Windows.Data;
+using System.Windows.Markup;
+
+namespace VILauncher.Core
+{
+    /// <summary>Interface texts. XAML binds them with {c:L Key}; changing <see cref="Lang"/> updates
+    /// every bound text at once.</summary>
+    public sealed class Loc : INotifyPropertyChanged
+    {
+        public static Loc I { get; } = new Loc();
+        string lang = "ru";
+        public event PropertyChangedEventHandler PropertyChanged;
+
+        public string Lang
+        {
+            get => lang;
+            set
+            {
+                var v = value == "en" ? "en" : "ru";
+                if (v == lang) return;
+                lang = v;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Lang)));
+            }
+        }
+
+        public string this[string key] => Get(key);
+
+        public string Get(string key)
+        {
+            if (Texts.TryGetValue(key, out var t)) return lang == "en" ? t.En : t.Ru;
+            return key;
+        }
+
+        public static string T(string key) => I.Get(key);
+        public static string F(string key, params object[] args) => string.Format(I.Get(key), args);
+
+        static readonly Dictionary<string, (string Ru, string En)> Texts = new Dictionary<string, (string, string)>
+        {
+            ["TabHome"] = ("Главная", "Home"),
+            ["TabGame"] = ("Игра", "Game"),
+            ["TabSettings"] = ("Настройки", "Settings"),
+            ["TabLog"] = ("Журнал", "Log"),
+            ["Play"] = ("Играть", "Play"),
+            ["Playing"] = ("Игра запущена", "Playing"),
+            ["GameGone"] = ("Игра закрыта — можно запускать снова.", "The game closed: you can start it again."),
+            ["WarmShaders"] = ("Подготовить шейдеры игры", "Prepare the game's shaders"),
+            ["WarmPlay"] = ("Подготовить шейдеры", "Prepare shaders"),
+            ["WarmShadersShort"] = ("Шейдеры", "Shaders"),
+            ["WarmPipelinesShort"] = ("Конвейеры", "Pipelines"),
+            ["WarmOnce"] = ("Один раз на сборку · сначала шейдеры, затем конвейеры; первый запуск после обновления будет быстрее", "Once per build · shaders first, then pipelines; the first launch after an update is faster"),
+            ["WarmRunning"] = ("Подготовка шейдеров…", "Preparing shaders…"),
+            ["WarmShadersStage"] = ("Подготовка шейдеров…", "Preparing shaders…"),
+            ["WarmPipelines"] = ("Подготовка конвейеров (только новых)…", "Preparing pipelines (new ones)…"),
+            ["WarmLong"] = ("Шейдеры и конвейеры готовятся один раз на сборку. Первый раз может занять долго; прогресс — рядом с кнопкой «Играть», подготовку можно остановить.", "Shaders and pipelines are prepared once per build. The first run can take a long time; progress is beside the Play button and can be stopped."),
+            ["WarmStopHint"] = ("Нажмите, чтобы остановить подготовку.", "Click to stop preparing."),
+            ["WarmStop"] = ("Остановить", "Stop"),
+            ["WarmResume"] = ("Продолжить", "Resume"),
+            ["WarmRetry"] = ("Повторить", "Retry"),
+            ["WarmFailedPlay"] = ("Подготовка не удалась — нажмите «Повторить», чтобы попробовать снова. Подробности в журнале.", "Preparation failed: click Retry to try again. See the log."),
+            ["WarmStoppedPlay"] = ("Подготовка остановлена — нажмите «Продолжить», чтобы продолжить с того же места.", "Preparation stopped: click Resume to continue from where it was."),
+            ["PrepShaders"] = ("Перевод шейдеров", "Translating shaders"),
+            ["PrepPipelines"] = ("Сборка конвейеров", "Building pipelines"),
+            ["PrepStarting"] = ("Готовимся…", "Getting ready…"),
+            ["PrepPaused"] = ("Подготовка остановлена", "Preparation stopped"),
+            ["PrepFailed"] = ("Подготовка не удалась", "Preparation failed"),
+            ["PrepFile"] = ("Файл {0} из {1}", "File {0} of {1}"),
+            ["PrepShadersN"] = ("{0} шейдеров", "{0} shaders"),
+            ["PrepPipesN"] = ("{0} из {1} конвейеров", "{0} of {1} pipelines"),
+            ["PrepRate"] = ("{0}/с", "{0}/s"),
+            ["PrepEtaSoon"] = ("Осталось: оценка…", "Time left: estimating…"),
+            ["PrepEta"] = ("Осталось ~{0}", "~{0} left"),
+            ["PrepElapsed"] = ("прошло {0}", "{0} elapsed"),
+            ["WarmDone"] = ("Шейдеры подготовлены", "Shaders prepared"),
+            ["WarmDoneHint"] = ("Сборка {0} · можно повторить после обновления драйвера", "Build {0} · run it again after a driver update"),
+            ["WarmFailed"] = ("Не удалось подготовить шейдеры", "Shader preparation failed"),
+            ["WarmStopped"] = ("Подготовка шейдеров остановлена", "Shader preparation stopped"),
+            ["WarmGame"] = ("Сначала закройте игру", "Close the game first"),
+            ["WarmReady"] = ("Шейдеры готовы — можно играть", "Shaders are ready: play"),
+            ["StopGame"] = ("Закрыть игру", "Close the game"),
+            ["StopShort"] = ("Остановить", "Stop"),
+            ["StopGameHint"] = ("Нажмите, чтобы остановить игру.", "Click to stop the game."),
+            ["Restarting"] = ("Перезапуск игры…", "Restarting the game…"),
+            ["Starting"] = ("Запуск игры…", "Starting the game…"),
+            ["PreloadNote"] = ("Сначала готовятся все шейдеры: это может занять время.", "Every shader is made first: this can take a while."),
+            ["BuildLine"] = ("VIctory-NVIDIA {0}", "VIctory-NVIDIA {0}"),
+            ["MissingVictory"] = ("Не найден victory.exe — укажите его в настройках.", "victory.exe not found: set it in Settings."),
+            ["MissingGame"] = ("Не найдена игра (game_scarlett_master.exe) — укажите её в настройках.", "The game (game_scarlett_master.exe) not found: set it in Settings."),
+            ["Fix"] = ("Указать", "Set"),
+            ["GameInfo"] = ("То же, что меню F1 в игре: один файл настроек на двоих.", "The same as the game's F1 menu: one settings file for both."),
+            ["ResetAll"] = ("Сбросить", "Reset"),
+            ["Recommended"] = ("Рекомендуемые", "Recommended"),
+            ["RecApplied"] = ("Настройки подобраны под {0}", "Settings chosen for {0}"),
+            ["ResetAllTitle"] = ("Сбросить настройки игры?", "Reset the game settings?"),
+            ["ResetAllText"] = ("Всё из меню F1 вернётся к значениям по умолчанию.", "Everything in the F1 menu goes back to its default."),
+            ["StopTitle"] = ("Закрыть игру?", "Close the game?"),
+            ["StopText"] = ("Несохранённый прогресс пропадёт.", "Unsaved progress is lost."),
+            ["RunningTitle"] = ("Игра ещё запущена", "The game is still running"),
+            ["RunningText"] = ("Лаунчер читает вывод игры и перезапускает её, поэтому закрывается только вместе с ней.", "The launcher reads the game's output and restarts it, so it closes only together with the game."),
+            ["CloseBoth"] = ("Закрыть игру и лаунчер", "Close the game too"),
+            ["OpenSettingsFile"] = ("Файл настроек", "Settings file"),
+            ["ChangedNote"] = ("Применится при следующем запуске игры", "Applies at the next start of the game"),
+            ["GrpPaths"] = ("Игра", "Game"),
+            ["RowVictory"] = ("VIctory-NVIDIA (victory.exe)", "VIctory-NVIDIA (victory.exe)"),
+            ["DescVictory"] = ("Программа, которая запускает игру.", "The program that runs the game."),
+            ["RowGame"] = ("Игра", "Game"),
+            ["DescGame"] = ("Файл game_scarlett_master.exe в папке игры.", "game_scarlett_master.exe in the game's folder."),
+            ["Browse"] = ("Обзор", "Browse"),
+            ["AutoFind"] = ("Найти", "Find"),
+            ["Searching"] = ("Ищу игру на дисках…", "Looking for the game…"),
+            ["GameFound"] = ("Игра найдена: {0}", "Game found: {0}"),
+            ["GameNotFound"] = ("Игра не найдена — выберите файл вручную.", "Game not found: pick the file by hand."),
+            ["OptHide"] = ("Скрывать лаунчер во время игры", "Hide the launcher while playing"),
+            ["DescHide"] = ("Лаунчер вернётся, когда игра закроется, и сам перезапустит её по кнопке «Сохранить и перезапустить».", "It comes back when the game closes, and restarts it for SAVE AND RESTART."),
+            ["GrpUpdates"] = ("Обновления VIctory-NVIDIA", "VIctory-NVIDIA updates"),
+            ["UpdInstalled"] = ("Установлена {0}", "Installed: {0}"),
+            ["UpdOurs"] = ("с интерфейсом VI", "with the VI interface"),
+            ["UpdOfficialBuild"] = ("официальная", "official"),
+            ["UpdDevBuild"] = ("сборка не из релиза", "not a release build"),
+            ["UpdUnknown"] = ("Версия victory.exe не определена", "victory.exe's version is not known"),
+            ["UpdLatest"] = ("Последний релиз: {0} от {1}", "Latest release: {0} of {1}"),
+            ["UpdOffline"] = ("Не удалось проверить релизы на GitHub", "Could not check the releases on GitHub"),
+            ["UpdChecking"] = ("Проверяю релизы…", "Checking the releases…"),
+            ["UpdCheckingTitle"] = ("Проверка обновлений", "Checking for updates"),
+            ["UpdTitle"] = ("Обновление VIctory-NVIDIA", "Updating VIctory-NVIDIA"),
+            ["UpdButton"] = ("Обновление…", "Updating…"),
+            ["UpdButtonHint"] = ("Идёт обновление VIctory-NVIDIA", "VIctory-NVIDIA is being updated"),
+            ["UpdWait"] = ("Дождитесь окончания обновления", "Wait for the update to finish"),
+            ["UpdPleaseWait"] = ("Подготовка…", "Preparing…"),
+            ["UpdEta"] = ("≈ {0} мин", "≈ {0} min"),
+            ["UpdFewMinutes"] = ("Несколько минут", "A few minutes"),
+            ["UpdBackground"] = ("можно свернуть лаунчер", "you can minimize the launcher"),
+            ["UpdUpToDate"] = ("Стоит последняя версия", "This is the latest"),
+            ["UpdCheck"] = ("Проверить", "Check"),
+            ["UpdNow"] = ("Обновить", "Update"),
+            ["UpdOfficial"] = ("Официальная", "Official"),
+            ["UpdSkip"] = ("Пропустить", "Skip"),
+            ["UpdInstallShort"] = ("Установить", "Install"),
+            ["UpdTo"] = ("до {0}", "to {0}"),
+            ["UpdSkipped"] = ("Обновление {0} отложено — оно появится снова при следующем запуске", "Update {0} put off: it comes back the next time the launcher starts"),
+            ["RowOfficial"] = ("Официальная версия релиза", "The release's own victory.exe"),
+            ["DescOfficial"] = ("Без нашего меню F1, перезапуска через лаунчер и оформления окна — на случай, если наша сборка не получается.", "Without our F1 menu, restarts through the launcher and window: for when our build fails."),
+            ["UpdStep_clone"] = ("Скачиваю исходники VIctory-NVIDIA…", "Getting VIctory-NVIDIA's source…"),
+            ["UpdStep_fetch"] = ("Получаю релизы…", "Getting the releases…"),
+            ["UpdStep_checkout"] = ("Беру исходники {0}…", "Taking {0}'s source…"),
+            ["UpdStep_patch"] = ("Переношу интерфейс VI на {0}…", "Putting the VI interface on {0}…"),
+            ["UpdStep_build"] = ("Собираю {0}…", "Building {0}…"),
+            ["UpdStep_download"] = ("Скачиваю {0}…", "Downloading {0}…"),
+            ["UpdBuilding"] = ("Собираю {0}: готово модулей — {1}", "Building {0}: {1} parts done"),
+            ["UpdErr_patch"] = ("Наш интерфейс не переносится на {0} сам: можно поставить официальную версию или подождать нашу.", "Our interface does not go onto {0} by itself: install the official one, or wait for ours."),
+            ["UpdErr_build"] = ("Сборка {0} не удалась: подробности в журнале.", "Building {0} failed: see the log."),
+            ["UpdErr_fetch"] = ("Не удалось получить исходники VIctory-NVIDIA.", "Could not get VIctory-NVIDIA's source."),
+            ["UpdErr_clone"] = ("Не удалось скачать исходники VIctory-NVIDIA.", "Could not download VIctory-NVIDIA's source."),
+            ["UpdErr_checkout"] = ("Не удалось взять исходники {0}.", "Could not take {0}'s source."),
+            ["UpdErr_download"] = ("Не удалось скачать {0}.", "Could not download {0}."),
+            ["UpdErr_tools"] = ("Для сборки нужны git и Rust: без них — только официальная версия.", "Building needs git and Rust: without them, only the official one."),
+            ["UpdDone"] = ("VIctory-NVIDIA обновлена до {0}", "VIctory-NVIDIA updated to {0}"),
+            ["UpdWaiting"] = ("{0} готова — встанет, когда закроете игру", "{0} is ready: it goes in when the game closes"),
+            ["UpdAvailable"] = ("Вышла {0} — собираю с нашим интерфейсом", "{0} is out: building it with our interface"),
+            ["OfficialTitle"] = ("Поставить официальную версию?", "Install the official version?"),
+            ["OfficialText"] = ("В ней не будет нашего меню F1, перезапуска через лаунчер и оформления окна игры. Текущая версия останется рядом.", "It has none of our F1 menu, restarts through the launcher or game window. The current one stays beside it."),
+            ["Install"] = ("Поставить", "Install"),
+            ["ClearNote"] = ("Сначала удаляются собранные шейдеры.", "The shaders made so far are deleted first."),
+            ["GrpUi"] = ("Интерфейс", "Interface"),
+            ["RowLang"] = ("Язык (и меню F1 в игре)", "Language (also the game's F1 menu)"),
+            ["OptSounds"] = ("Звуки интерфейса", "Interface sounds"),
+            ["OptAnim"] = ("Анимации", "Animations"),
+            ["OptSlideshow"] = ("Смена фона", "Background slideshow"),
+            ["RowBg"] = ("Фоновые картинки", "Background pictures"),
+            ["OpenFolder"] = ("Открыть папку", "Open folder"),
+            ["GrpAbout"] = ("О программе", "About"),
+            ["VersionLine"] = ("Версия {0}", "Version {0}"),
+            ["License"] = ("GPL-3.0-or-later. Лаунчер не содержит файлов игры: он запускает VIctory-NVIDIA с вашей копией.", "GPL-3.0-or-later. No game files inside: it starts VIctory-NVIDIA with your own copy."),
+            ["ConfigFile"] = ("Файл настроек лаунчера", "Launcher settings file"),
+            ["Copy"] = ("Копировать", "Copy"),
+            ["Clear"] = ("Очистить", "Clear"),
+            ["OpenGameLogs"] = ("Логи игры", "Game logs"),
+            ["LogEmpty"] = ("Здесь появится вывод игры.", "The game's output shows here."),
+            ["LogStart"] = ("VI-Launcher {0}", "VI-Launcher {0}"),
+            ["LogLaunch"] = ("Запуск: {0}", "Starting: {0}"),
+            ["LogExited"] = ("Игра закрыта (код {0})", "The game closed (code {0})"),
+            ["LaunchFailed"] = ("Не удалось запустить: {0}", "Could not start: {0}"),
+            ["Close"] = ("Закрыть", "Close"),
+            ["Cancel"] = ("Отмена", "Cancel"),
+            ["Minimize"] = ("Свернуть", "Minimize"),
+            ["Maximize"] = ("Развернуть", "Maximize"),
+            ["CloseApp"] = ("Закрыть", "Close"),
+            ["Copied"] = ("Скопировано", "Copied"),
+        };
+    }
+
+    /// <summary>{c:L Key}: a live-updating binding to an interface text.</summary>
+    public sealed class L : MarkupExtension
+    {
+        public L() { }
+        public L(string key) { Key = key; }
+        [ConstructorArgument("key")] public string Key { get; set; }
+
+        public override object ProvideValue(IServiceProvider serviceProvider) =>
+            new Binding("[" + Key + "]") { Source = Loc.I, Mode = BindingMode.OneWay }.ProvideValue(serviceProvider);
+    }
+}

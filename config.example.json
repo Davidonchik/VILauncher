@@ -1,8 +1,9 @@
 {
-  "RepoUrl": "https://github.com/ProjectLeonidaL/leonida.git",
-  "RepoDir": "C:\\path\\to\\your\\leonida",
-  "Ps1": "C:\\path\\to\\your\\leonida\\run-gta6.ps1",
-  "GtaDir": "D:\\path\\to\\your\\game",
-  "Args": "-GameDir {GTA}",
-  "Lang": "en"
+  "VictoryExe": "D:\\path\\to\\victory-nvidia\\victory.exe",
+  "GameExe": "D:\\path\\to\\game\\game_scarlett_master.exe",
+  "Lang": "ru",
+  "HideWhilePlaying": true,
+  "Sounds": false,
+  "BackgroundDir": "",
+  "GameDefaultsApplied": false
 }

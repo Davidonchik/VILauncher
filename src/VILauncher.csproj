@@ -1,0 +1,63 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    VI-Launcher: WPF on .NET Framework 4.8, which every Windows 10/11 already has,
+    so the result is one VI-Launcher.exe with nothing to install next to it.
+    Build with ..\build.ps1 (it also makes the icon).
+  -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>VI-Launcher</AssemblyName>
+    <RootNamespace>VILauncher</RootNamespace>
+    <Version>2.0.0</Version>
+    <Product>VI-Launcher</Product>
+    <Description>Launcher for GTA VI on VIctory-NVIDIA</Description>
+    <Copyright>GPL-3.0-or-later</Copyright>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <DebugType>embedded</DebugType>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(IconFile)' != '' and Exists('$(IconFile)')">
+    <ApplicationIcon>$(IconFile)</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="System.Management" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\logo_vi_small.png" />
+    <EmbeddedResource Include="Assets\sfx_move.wav" LogicalName="sfx_move.wav" />
+    <EmbeddedResource Include="Assets\sfx_select.wav" LogicalName="sfx_select.wav" />
+    <EmbeddedResource Include="Assets\sfx_back.wav" LogicalName="sfx_back.wav" />
+    <EmbeddedResource Include="Assets\sfx_error.wav" LogicalName="sfx_error.wav" />
+    <EmbeddedResource Include="Assets\sfx_launch.wav" LogicalName="sfx_launch.wav" />
+    <EmbeddedResource Include="Assets\sfx_boot.wav" LogicalName="sfx_boot.wav" />
+    <EmbeddedResource Include="Assets\sfx_toggle.wav" LogicalName="sfx_toggle.wav" />
+  </ItemGroup>
+
+  <!-- The game's F1 menu settings, for a victory.exe too old to print them (`menu-items`); and
+       VI-Launcher's interface for VIctory-NVIDIA, applied to each release it builds. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\victory-menu.json" LogicalName="victory-menu.json" />
+    <EmbeddedResource Include="..\patches\victory-nvidia\vi-ui.patch" LogicalName="vi-ui.patch" />
+    <EmbeddedResource Include="..\patches\victory-nvidia\base.txt" LogicalName="vi-ui-base.txt" />
+    <EmbeddedResource Include="Assets\Backgrounds\*.jpg">
+      <LogicalName>bg_%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
+</Project>

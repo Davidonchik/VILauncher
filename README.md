@@ -1,8 +1,69 @@
 # VI-Launcher
 
-A standalone branch picker and launcher for the [Leonida Legacy](https://github.com/ProjectLeonidaL/leonida)
-repository. It is split out of `leonida/scripts/build-launcher.ps1`, with its own
-settings file and its own executable.
+A launcher for GTA VI on [VIctory-NVIDIA](https://github.com/trustno1-coder/VIctory-NVIDIA): press **Play**
+and it runs `victory.exe play` with your copy of the game, without a console window. It began
+as leonida's `scripts/build-launcher.ps1` and is now a WPF app with its own executable.
+
+## Screens
+
+- **Home**: Play (Close the game while it runs), the build date of `victory.exe`, and four
+  quick settings: the console's picture (Series X / S), DLSS, frame generation, mouse and
+  keyboard. A click, Enter or A moves a quick setting to its next value.
+- **Game**: every setting of the game's F1 menu, by the menu's own tabs.
+- **Settings**: where `game_scarlett_master.exe` is (with **Find**), hiding the launcher while
+  playing, VIctory-NVIDIA updates, language, interface sounds (off at first), backgrounds.
+  `victory.exe` is the launcher's own: it builds each release and puts it in place.
+- **Log**: the game's output and what the launcher did.
+
+The look follows PlayStation's: light display type, PlayStation blue for the focus and the
+switches, cyan only under a pointer or the focus (with a white edge, a blue ring and a lift),
+and glass: the quick settings show the picture behind them blurred, the cards of the other
+pages show the blurred page behind them.
+
+Play steps the interface back under the logo until the game's window is up (with Close the
+game at hand, should it take long), then the launcher fades out of the way and comes back when
+the game closes.
+
+## One settings file for the launcher and the game
+
+The game keeps its settings in `%LOCALAPPDATA%\victory\victory-settings.txt`
+(`VICTORY_X=value` lines). `victory play` applies it at every start and the F1 menu saves to
+it. The launcher edits the same file, keeps the lines it does not know, and watches it, so a
+change made in F1 shows in the launcher at once and a change made in the launcher shows in F1
+the next time it opens. The list of settings comes from `victory.exe menu-items`; for an older
+`victory.exe` the launcher has a copy (`src\Assets\victory-menu.json`).
+
+On its first start the launcher turns on mouse and keyboard (`VICTORY_MNK`, with mouse capture)
+unless the file already says otherwise.
+
+## In the game
+
+With a `victory.exe` from the `vi/ps5-ui` branch:
+
+- **F1** opens the settings menu, **F3** the stats panel, **F2** what limits the frame rate.
+  The menu works with the keyboard (arrows, Enter, Esc, Tab / Q / E for tabs), the mouse
+  (click, wheel) and a pad (D-pad, A, B, LB / RB; View + Menu opens it).
+- The menu moves as a console's does: it slides in from the right and out again, the focus
+  glides from line to line, the tab's pill and a new tab's list slide over, a switch's knob goes
+  across (`VICTORY_MENU_MOTION=0` makes it stand still). Its heading wears the launcher's icon
+  (`VICTORY_WINDOW_ICON`).
+- **Save and restart** ends the game with code 75 (76 with a shader preload first) and the
+  launcher starts it again by itself.
+- In a window the game gets a dark title bar with the launcher's icon; full screen has no frame.
+- The launcher passes the menu's language, the window's title and icon with `--set`.
+
+## Keyboard and gamepad
+
+Arrows (or the D-pad and left stick of an XInput pad) move to the nearest control in that
+direction; Enter / A presses it, Esc / B goes back, Ctrl+Tab or LB / RB change the tab,
+Start plays, F11 maximizes. On a value with arrows (Game tab), left and right change it. The
+pad drives the launcher only while its window is active, never the game.
+
+## Backgrounds
+
+Put `.jpg` or `.png` pictures in `%APPDATA%\VI-Launcher\backgrounds` (Settings → Background
+pictures → Open folder). When the folder is empty, the first start unpacks the gallery carried
+in the exe there; a new PC then has the slideshow with nothing beside the launcher.
 
 ## Build
 
@@ -10,25 +71,30 @@ settings file and its own executable.
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-This creates `VI-Launcher.exe` in this folder. The first build installs the
-`ps2exe` module for the current user. The exe and generated icon are git-ignored.
+You need the .NET SDK (6 or newer) to build. The result, `VI-Launcher.exe`, runs on the
+.NET Framework 4.8 that Windows 10 and 11 already have: one file, nothing to install. The icon
+is drawn by the launcher's code (`src\Core\Icon.cs`): the build runs
+`VI-Launcher.exe --make-icon` and builds again with it.
 
-## Use
+For the release folder (the portable exe and the installer):
 
-1. Start `VI-Launcher.exe`.
-2. Open **Settings** and set:
-   - **Repository folder** — your local Leonida clone (must contain `.git` and `run-gta6.ps1`);
-   - **Game folder** — the folder with `MicrosoftGame.config`;
-   - **Arguments** — normally `-GameDir {GTA}`.
-3. Pick a branch and press **Start**.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build-release.ps1
+```
 
-Settings are kept in `%APPDATA%\VI-Launcher\config.json`, outside this
-repository. `config.example.json` shows the shape of the file.
+It writes `dist\VI-Launcher.exe` and `dist\VI-Launcher-Setup.exe`. The setup carries a built
+`victory.exe` (pass `-VictoryExe <path>`, by default `D:\gta6-ports\victory-nvidia\victory.exe`)
+and needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`).
+
+`VI-Launcher.exe --shot <folder>` renders each screen to PNG and exits.
+
+## Settings
+
+`%APPDATA%\VI-Launcher\config.json`; `config.example.json` shows every key. Crashes, if any,
+go to `crash.log` next to it.
 
 ## Notes
 
-- The launcher reads branch names from the target repository and starts its
-  `run-gta6.ps1`; it does not contain game data.
-- Caches, logs and the game itself stay outside this folder.
-- License: GPL-3.0-or-later. The launcher code is derived from
-  [ProjectLeonidaL/leonida](https://github.com/ProjectLeonidaL/leonida).
+- The launcher contains no game data and no part of VIctory-NVIDIA: it starts the
+  `victory.exe` you point it to.
+- License: GPL-3.0-or-later.

@@ -1,0 +1,2 @@
+# The patch for VIctory-NVIDIA is applied with git apply: its bytes as they are.
+patches/** -text

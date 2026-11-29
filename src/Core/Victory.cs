@@ -1,0 +1,322 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace VILauncher.Core
+{
+    /// <summary>A value of a game setting, with its names.</summary>
+    public sealed class MenuValue
+    {
+        public string Value, En, Ru;
+        public string Name => Loc.I.Lang == "ru" ? Ru : En;
+    }
+
+    /// <summary>One setting of the game's F1 menu (VIctory-NVIDIA's menu.rs), as the launcher shows it.</summary>
+    public sealed class MenuSetting : Observable
+    {
+        public string Var;
+        public int Tab;
+        public bool Opens;
+        /// <summary>Properties, not fields: the XAML binds to them.</summary>
+        public bool Live { get; set; }
+        public bool IsToggle { get; set; }
+        public string En, Ru;
+        public List<MenuValue> Values = new List<MenuValue>();
+        /// <summary>Shown only while another setting has a value (the picture of the console picked).</summary>
+        public KeyValuePair<string, string>? Only;
+
+        string value;
+        bool inFile;
+        public event Action<MenuSetting> Changed;
+
+        public string Label => Loc.I.Lang == "ru" ? Ru : En;
+        public bool InFile => inFile;
+
+        /// <summary>The value in the settings file, else the first (what the game starts with).</summary>
+        public string Value => value;
+
+        public void Load(string fromFile)
+        {
+            inFile = fromFile != null;
+            value = fromFile ?? (Values.Count > 0 ? Values[0].Value : "");
+            Raise(nameof(Value)); Raise(nameof(ValueName)); Raise(nameof(IsOn)); Raise(nameof(InFile));
+        }
+
+        public string ValueName
+        {
+            get
+            {
+                var v = Values.FirstOrDefault(x => x.Value == value);
+                if (v != null) return v.Name;
+                return value.Length == 0 ? (Loc.I.Lang == "ru" ? "Не задано" : "Not set") : value;
+            }
+        }
+
+        public bool IsOn
+        {
+            get => Values.FirstOrDefault(x => x.Value == value)?.En == "On";
+            set
+            {
+                var target = Values.FirstOrDefault(x => x.En == (value ? "On" : "Off"));
+                if (target != null) Set(target.Value);
+            }
+        }
+
+        public void Set(string v)
+        {
+            if (v == value && inFile) return;
+            value = v;
+            inFile = true;
+            Raise(nameof(Value)); Raise(nameof(ValueName)); Raise(nameof(IsOn)); Raise(nameof(InFile));
+            Changed?.Invoke(this);
+        }
+
+        public void Step(int by)
+        {
+            if (Values.Count == 0) return;
+            var i = Values.FindIndex(x => x.Value == value);
+            var n = Values.Count;
+            Set(Values[i < 0 ? (by > 0 ? 0 : n - 1) : ((i + by) % n + n) % n].Value);
+        }
+
+        public void RefreshTexts() { Raise(nameof(Label)); Raise(nameof(ValueName)); }
+    }
+
+    public sealed class MenuTab : Observable
+    {
+        public int Id;
+        public string En, Ru;
+        public string Title => Loc.I.Lang == "ru" ? Ru : En;
+        public ObservableCollection<MenuSetting> Items { get; } = new ObservableCollection<MenuSetting>();
+        public void RefreshTexts() { Raise(nameof(Title)); foreach (var i in Items) i.RefreshTexts(); }
+    }
+
+    /// <summary>The game's settings list: from <c>victory.exe menu-items</c>, so a newer build
+    /// shows its own; the copy built into the launcher for a build that cannot print it.</summary>
+    public sealed class MenuCatalog
+    {
+        public List<MenuTab> Tabs = new List<MenuTab>();
+        public List<MenuSetting> Items = new List<MenuSetting>();
+        public bool FromExe;
+
+        public static async Task<MenuCatalog> Load(string victoryExe)
+        {
+            if (File.Exists(victoryExe))
+            {
+                var r = await Proc.Run(victoryExe, new[] { "menu-items" }, Path.GetDirectoryName(victoryExe), 10000);
+                if (r.Ok)
+                    try
+                    {
+                        var c = Parse(r.Out);
+                        if (c.Items.Count > 0) { c.FromExe = true; return c; }
+                    }
+                    catch { }
+            }
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("victory-menu.json"))
+            using (var reader = new StreamReader(s, Encoding.UTF8))
+                return Parse(reader.ReadToEnd());
+        }
+
+        static string S(Dictionary<string, object> d, string k) => d.TryGetValue(k, out var v) && v != null ? Convert.ToString(v) : "";
+        static bool B(Dictionary<string, object> d, string k) => d.TryGetValue(k, out var v) && v is bool b && b;
+
+        static MenuCatalog Parse(string json)
+        {
+            var start = json.IndexOf('{');
+            if (start > 0) json = json.Substring(start);
+            var root = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json);
+            var c = new MenuCatalog();
+            foreach (Dictionary<string, object> t in (object[])root["tabs"])
+                c.Tabs.Add(new MenuTab { Id = Convert.ToInt32(t["id"]), En = S(t, "en"), Ru = S(t, "ru") });
+            foreach (Dictionary<string, object> i in (object[])root["items"])
+            {
+                var m = new MenuSetting
+                {
+                    Var = S(i, "var"), Tab = Convert.ToInt32(i["tab"]), Live = B(i, "live"), IsToggle = B(i, "toggle"),
+                    Opens = B(i, "opens"), En = S(i, "en"), Ru = S(i, "ru"),
+                };
+                foreach (Dictionary<string, object> v in (object[])i["values"])
+                    m.Values.Add(new MenuValue { Value = S(v, "value"), En = S(v, "en"), Ru = S(v, "ru") });
+                if (i.TryGetValue("only", out var o) && o is Dictionary<string, object> only && only.Count == 1)
+                {
+                    var kv = only.First();
+                    m.Only = new KeyValuePair<string, string>(kv.Key, Convert.ToString(kv.Value));
+                }
+                c.Items.Add(m);
+            }
+            return c;
+        }
+    }
+
+    /// <summary>%LOCALAPPDATA%\victory\victory-settings.txt: <c>VICTORY_X=value</c> lines that
+    /// <c>victory play</c> applies at every start and the F1 menu writes. Lines the launcher does not
+    /// know are kept as they are.</summary>
+    public static class GameSettings
+    {
+        public static string FilePath => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "victory-settings.txt");
+
+        public static Dictionary<string, string> Read()
+        {
+            var map = new Dictionary<string, string>();
+            try
+            {
+                if (!File.Exists(FilePath)) return map;
+                foreach (var line in File.ReadAllLines(FilePath))
+                {
+                    var eq = line.IndexOf('=');
+                    if (eq <= 0 || line.TrimStart().StartsWith("#")) continue;
+                    var k = line.Substring(0, eq).Trim();
+                    if (k.StartsWith("VICTORY_")) map[k] = line.Substring(eq + 1).Trim();
+                }
+            }
+            catch { }
+            return map;
+        }
+
+        /// <summary>Sets <paramref name="changes"/> (null: the key goes) and keeps every other line.</summary>
+        public static void Write(IDictionary<string, string> changes)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+            var lines = File.Exists(FilePath) ? File.ReadAllLines(FilePath).ToList()
+                : new List<string> { "# Saved by the F1 menu; applied over the play settings at every start (an empty value: unset)." };
+            var left = new Dictionary<string, string>(changes);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var eq = lines[i].IndexOf('=');
+                if (eq <= 0) continue;
+                var k = lines[i].Substring(0, eq).Trim();
+                if (!left.TryGetValue(k, out var v)) continue;
+                left.Remove(k);
+                if (v == null) { lines.RemoveAt(i); i--; }
+                else lines[i] = k + "=" + v;
+            }
+            foreach (var kv in left) if (kv.Value != null) lines.Add(kv.Key + "=" + kv.Value);
+            var tmp = FilePath + ".launcher.tmp";
+            File.WriteAllText(tmp, string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(false));
+            for (int tries = 0; ; tries++)
+                try
+                {
+                    if (File.Exists(FilePath)) File.Replace(tmp, FilePath, null); else File.Move(tmp, FilePath);
+                    break;
+                }
+                catch when (tries < 5) { Thread.Sleep(60); }
+        }
+    }
+
+    /// <summary>Where victory.exe and the game are.</summary>
+    public static class Locate
+    {
+        public const string GameName = "game_scarlett_master.exe";
+
+        public static string Victory()
+        {
+            var beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "victory.exe");
+            foreach (var p in new[] { beside, @"D:\gta6-ports\victory-nvidia\victory.exe", @"C:\GTA6-Port\victory.exe" })
+                if (File.Exists(p)) return p;
+            return "";
+        }
+
+        /// <summary>The game: the usual places first, then the top three folder levels of each drive.</summary>
+        public static Task<string> Game() => Task.Run(() =>
+        {
+            foreach (var p in new[] { @"C:\GTA6-Port\game\" + GameName, @"C:\XboxGames\Grand Theft Auto VI\Content\" + GameName })
+                if (File.Exists(p)) return p;
+            string found = null;
+            void Walk(string dir, int depth)
+            {
+                if (found != null || depth < 0) return;
+                try
+                {
+                    var f = Path.Combine(dir, GameName);
+                    if (File.Exists(f)) { found = f; return; }
+                    if (depth == 0) return;
+                    foreach (var d in Directory.GetDirectories(dir))
+                    {
+                        var leaf = Path.GetFileName(d);
+                        if (leaf.StartsWith("$") || leaf.Equals("Windows", StringComparison.OrdinalIgnoreCase)) continue;
+                        Walk(d, depth - 1);
+                    }
+                }
+                catch { }
+            }
+            foreach (var drive in DriveInfo.GetDrives())
+                try { if (drive.DriveType == DriveType.Fixed && drive.IsReady) Walk(drive.RootDirectory.FullName, 3); } catch { }
+            Walk(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"), 3);
+            return found ?? "";
+        });
+    }
+
+    /// <summary>One run of the game: <c>victory.exe play</c> without a console window, its output
+    /// line by line. Exit code 75 asks the launcher to start it again, 76 with a shader preload first,
+    /// 77 with the shader cache cleared first (the F1 menu's SAVE AND RESTART, PRELOAD and CLEAR
+    /// SHADER CACHE, with <c>VICTORY_RESTART_EXIT=1</c>).</summary>
+    public sealed class GameRun
+    {
+        public const int Restart = 75, RestartPreload = 76, RestartClear = 77;
+
+        public static bool IsRestart(int code) => code == Restart || code == RestartPreload || code == RestartClear;
+        public Process Process { get; private set; }
+        public event Action<string> Line;
+        public event Action<int> Exited;
+
+        public static string Q(string a) => "\"" + (a ?? "").Replace("\"", "\\\"") + "\"";
+
+        /// <param name="motion">The F1 menu's motion, as the launcher's Animations (VICTORY_MENU_MOTION=0 without).</param>
+        /// <param name="clear">The shaders and pipelines made so far deleted first (read by <c>victory play</c>
+        /// from its own environment, for that start alone).</param>
+        public bool Start(string victory, string game, string lang, string icon, string menuIcon, bool preload, bool motion, bool clear = false)
+        {
+            var args = new StringBuilder("play " + Q(game));
+            if (preload) args.Append(" --preload");
+            var sets = new List<string>
+            {
+                "VICTORY_UI_LANG=" + lang, "VICTORY_WINDOW_TITLE=GTA VI", "VICTORY_WINDOW_ICON=" + icon, "VICTORY_RESTART_EXIT=1",
+            };
+            if (!string.IsNullOrEmpty(menuIcon)) sets.Add("VICTORY_MENU_ICON=" + menuIcon);
+            if (!motion) sets.Add("VICTORY_MENU_MOTION=0");
+            foreach (var set in sets)
+                args.Append(" --set ").Append(Q(set));
+            var psi = new ProcessStartInfo(victory, args.ToString())
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Path.GetDirectoryName(victory),
+            };
+            psi.EnvironmentVariables.Remove("VICTORY_PRELOAD");
+            psi.EnvironmentVariables.Remove("VICTORY_CLEAR_SHADERS");
+            if (clear) psi.EnvironmentVariables["VICTORY_CLEAR_SHADERS"] = "1";
+            var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+            p.OutputDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
+            p.ErrorDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
+            p.Exited += (s, e) => { int code; try { code = p.ExitCode; } catch { code = -1; } Exited?.Invoke(code); };
+            // The game's window may come to the front over ours.
+            Native.AllowSetForegroundWindow(-1);
+            if (!p.Start()) return false;
+            try { p.StandardInput.Close(); } catch { }
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            Process = p;
+            return true;
+        }
+
+        public void Stop()
+        {
+            try { if (Process != null && !Process.HasExited) Process.Kill(); } catch { }
+        }
+    }
+}
