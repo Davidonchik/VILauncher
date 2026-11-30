@@ -956,6 +956,7 @@ namespace VILauncher
         {
             // --demo-tools: Play shows the build tools' window again, never the game.
             if (App.DemoTools != null && run == null && !updating) { _ = EnsureTools(); return; }
+            if (fetchingFsr) return;
             if (updating || (checking && !File.Exists(Cfg.VictoryExe)))
             {
                 Toast(Loc.T("UpdWait"), LogLevel.Info);
@@ -988,8 +989,23 @@ namespace VILauncher
             StartGame(preload: false);
         }
 
-        void StartGame(bool preload, bool clear = false)
+        bool fetchingFsr;
+
+        async void StartGame(bool preload, bool clear = false)
         {
+            // FSR 4 chosen in F1: AMD's upscaler DLL first (victory.exe does not fetch it).
+            if (Fsr4.Chosen() && Fsr4.Missing(Cfg.VictoryExe).Count > 0)
+            {
+                fetchingFsr = true;
+                if (WindowState != WindowState.Minimized) ShowLaunch(Loc.T("FsrFetch"), Loc.T("FsrFetchNote"));
+                var ok = await Fsr4.Ensure(Cfg.VictoryExe, line => Dispatcher.BeginInvoke(new Action(() => Log(line, LogLevel.Info))));
+                fetchingFsr = false;
+                if (!ok)
+                {
+                    Log(Loc.T("FsrFailed"), LogLevel.Warn);
+                    Toast(Loc.T("FsrFailed"), LogLevel.Warn);
+                }
+            }
             var r = new GameRun();
             r.Line += line => gameLines.Enqueue(line);
             r.Exited += code => Dispatcher.BeginInvoke(new Action(() => OnGameExit(r, code)));
