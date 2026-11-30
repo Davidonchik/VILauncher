@@ -28,7 +28,9 @@ namespace VILauncher
     /// </summary>
     public partial class MainWindow : Window
     {
-        public static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
+        // 2.0.1, or 2.0.1.3 for the third interface update on it (a new VIctory release).
+        public static readonly string Version = Ver(Assembly.GetExecutingAssembly().GetName().Version);
+        static string Ver(Version v) => v.Revision > 0 ? v.ToString(4) : v.ToString(3);
 
         public Config Cfg { get; }
         public ObservableCollection<LogEntry> LogEntries { get; } = new ObservableCollection<LogEntry>();
