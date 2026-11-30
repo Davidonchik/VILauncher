@@ -237,7 +237,14 @@ namespace VILauncher.Core
 
             say("STEP patch");
             var patch = Path.Combine(Path.GetTempPath(), "vi-ui.patch");
-            File.WriteAllText(patch, Resource("vi-ui.patch"), new UTF8Encoding(false));
+            var text = Resource("vi-ui.patch");
+            File.WriteAllText(patch, text, new UTF8Encoding(false));
+            // The clone is partial (--filter=blob:none): the files of the release the patch was made
+            // on are fetched only when read, and `apply --3way` does not fetch them ("repository
+            // lacks the necessary blob to perform 3-way merge"). Read here, they are there for it.
+            var files = Regex.Matches(text, @"^diff --git a/(\S+) b/", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value).Distinct();
+            foreach (var file in files)
+                await Run(git, new[] { "-C", BuildDir, "cat-file", "-e", PatchBase + ":" + file }, BuildDir, null, _ => { }, stop);
             // Three-way: the patch names the files it was made against (the base release), so it
             // also lands on a later release whose changes are elsewhere.
             if (await Run(git, new[] { "-C", BuildDir, "apply", "--3way", "--whitespace=nowarn", patch }, BuildDir, null, say, stop) != 0)
