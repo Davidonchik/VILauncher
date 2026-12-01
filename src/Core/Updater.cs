@@ -15,7 +15,7 @@ using System.Web.Script.Serialization;
 
 namespace VILauncher.Core
 {
-    /// <summary>A release of VIctory-NVIDIA on GitHub.</summary>
+    /// <summary>A release of VIctory-NVIDIA on Codeberg.</summary>
     public sealed class Release
     {
         public string Tag;
@@ -34,15 +34,19 @@ namespace VILauncher.Core
     }
 
     /// <summary>
-    /// VIctory-NVIDIA by its releases only: the newest release's tag from GitHub, and that release
+    /// VIctory-NVIDIA by its releases only: the newest release's tag from Codeberg (where the
+    /// project went when its GitHub repository was taken down, 2026-12-01), and that release
     /// built with VI-Launcher's interface (the patch in <c>patches\victory-nvidia</c>, carried in
     /// the exe) from a clone of its source, so the game's menu, window and restarts stay ours;
     /// else the release's own victory.exe.
     /// </summary>
     public static class Updater
     {
-        public const string Repo = "trustno1-coder/VIctory-NVIDIA";
-        public const string RepoUrl = "https://github.com/" + Repo + ".git";
+        /// <summary>The project's path, the same on Codeberg as it was on GitHub (a clone made
+        /// from either is the same project: <see cref="IsClone"/>).</summary>
+        public const string Repo = "TrustNo1-Coder/VIctory-NVIDIA";
+        public const string Host = "https://codeberg.org/";
+        public const string RepoUrl = Host + Repo + ".git";
 
         static string Data => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VI-Launcher");
         /// <summary>Where a build goes when no victory.exe was picked: the launcher's own folder.</summary>
@@ -74,8 +78,9 @@ namespace VILauncher.Core
                 using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
                 {
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("VI-Launcher");
-                    http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-                    var json = await http.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases/latest").ConfigureAwait(false);
+                    http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+                    // Forgejo's API (Codeberg): the same fields as GitHub's for a release.
+                    var json = await http.GetStringAsync(Host + "api/v1/repos/" + Repo + "/releases/latest").ConfigureAwait(false);
                     var root = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
                     var r = new Release { Tag = Convert.ToString(root["tag_name"]) };
                     if (root.TryGetValue("published_at", out var p) && DateTime.TryParse(Convert.ToString(p), out var when)) r.Published = when;
@@ -89,10 +94,11 @@ namespace VILauncher.Core
             catch { return null; }
         }
 
-        static readonly Regex TagRx = new Regex(@"^v(\d{4})\.(\d{1,2})\.(\d{1,2})\.(\d+)$");
+        // A release's tag; `-test` for a test release (v2026.12.01.01-test, the first on Codeberg).
+        static readonly Regex TagRx = new Regex(@"^v(\d{4})\.(\d{1,2})\.(\d{1,2})\.(\d+)(?:-test)?$");
         // In the file the name runs into the next text (no ends between strings): only the forms
-        // a build takes, `-vi` (ours, in either case) or `-N` (N commits after the release).
-        static readonly Regex BuildRx = new Regex(@"v20\d\d\.\d{1,2}\.\d{1,2}\.\d{1,2}(?:-[vV][iI]|-\d+)?", RegexOptions.CultureInvariant);
+        // a build takes, the tag then `-vi` (ours, in either case) or `-N` (N commits after it).
+        static readonly Regex BuildRx = new Regex(@"v20\d\d\.\d{1,2}\.\d{1,2}\.\d{1,2}(?:-test)?(?:-[vV][iI]|-\d+)?", RegexOptions.CultureInvariant);
 
         public static bool IsTag(string tag) => tag != null && TagRx.IsMatch(tag);
 
@@ -133,11 +139,9 @@ namespace VILauncher.Core
             return info;
         }
 
-        static string TagOf(string build)
-        {
-            var dash = build.IndexOf('-');
-            return dash < 0 ? build : build.Substring(0, dash);
-        }
+        /// <summary>The release a build is of: its name without `-vi` or `-N` (a `-test` stays:
+        /// it is part of that release's tag).</summary>
+        static string TagOf(string build) => Regex.Replace(build, @"-(?:[vV][iI]|\d+)$", "");
 
         public static bool CanBuild(string source) =>
             Tools.Git() != null && Tools.Cargo() != null && IsSource(source);
@@ -174,6 +178,7 @@ namespace VILauncher.Core
             try
             {
                 var config = Path.Combine(dir, ".git", "config");
+                // The same path on GitHub (before 2026-12-01) and on Codeberg.
                 return File.Exists(config) && File.ReadAllText(config).IndexOf(Repo, StringComparison.OrdinalIgnoreCase) >= 0;
             }
             catch { return false; }
@@ -211,6 +216,10 @@ namespace VILauncher.Core
                 source = OwnSource;
             }
             say("STEP fetch");
+            // A clone made from GitHub fetches from Codeberg now. Its origin is pointed there too:
+            // a partial clone (ours: --filter=blob:none) gets the files it lacks from its origin,
+            // and GitHub's is gone.
+            if (source == OwnSource) await Run(git, new[] { "-C", source, "remote", "set-url", "origin", RepoUrl }, source, null, say, stop);
             if (await Run(git, new[] { "-C", source, "fetch", "--tags", "--force", RepoUrl }, source, null, say, stop) != 0) { say("ERR fetch"); return null; }
 
             say("STEP checkout");

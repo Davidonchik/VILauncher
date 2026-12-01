@@ -1,7 +1,7 @@
 ﻿; VI-Launcher installer: the launcher alone, per user, no admin. victory.exe is built by the
 ; launcher on its first start (Install on Home), from VIctory-NVIDIA's source with our interface.
 #define MyAppName "VI-Launcher"
-#define MyAppVersion "2.0.1.2"
+#define MyAppVersion "2.0.1.3"
 #define MyAppPublisher "VIctory-NVIDIA"
 #define MyAppExeName "VI-Launcher.exe"
 
@@ -24,7 +24,7 @@ ShowLanguageDialog=no
 LicenseFile=..\LICENSE
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=2.0.1.2
+VersionInfoVersion=2.0.1.3
 VersionInfoProductName=VI-Launcher
 
 [Languages]

@@ -126,7 +126,7 @@ namespace VILauncher.Core
             ["UpdDevBuild"] = ("сборка не из релиза", "not a release build"),
             ["UpdUnknown"] = ("Версия victory.exe не определена", "victory.exe's version is not known"),
             ["UpdLatest"] = ("Последний релиз: {0} от {1}", "Latest release: {0} of {1}"),
-            ["UpdOffline"] = ("Не удалось проверить релизы на GitHub", "Could not check the releases on GitHub"),
+            ["UpdOffline"] = ("Не удалось проверить релизы на Codeberg", "Could not check the releases on Codeberg"),
             ["UpdChecking"] = ("Проверяю релизы…", "Checking the releases…"),
             ["UpdCheckingTitle"] = ("Проверка обновлений", "Checking for updates"),
             ["UpdTitle"] = ("Обновление VIctory-NVIDIA", "Updating VIctory-NVIDIA"),

@@ -1,7 +1,7 @@
 <h1 align="center">VI-Launcher</h1>
 
 <p align="center">
-  A PS5-style launcher for <a href="https://github.com/trustno1-coder/VIctory-NVIDIA">VIctory-NVIDIA</a>
+  A launcher for <a href="https://codeberg.org/TrustNo1-Coder/VIctory-NVIDIA">VIctory-NVIDIA</a>
 </p>
 
 <p align="center">
