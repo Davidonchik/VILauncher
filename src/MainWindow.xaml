@@ -208,8 +208,10 @@
                             <Border x:Name="Hot" CornerRadius="20" Background="White" Opacity="0"/>
                             <Border x:Name="Edge" CornerRadius="20" BorderBrush="White" BorderThickness="2" Opacity="0"/>
                             <StackPanel Margin="20,0" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="#B3FFFFFF" TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Text="{Binding ValueName}" FontSize="19" FontWeight="SemiBold" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                <Border Style="{StaticResource Chip}" Margin="0">
+                                    <TextBlock Text="{Binding Label}" FontSize="12.5" Foreground="#D9FFFFFF" TextTrimming="CharacterEllipsis"/>
+                                </Border>
+                                <TextBlock Text="{Binding ValueName}" FontSize="19" FontWeight="SemiBold" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
                             </StackPanel>
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -436,11 +438,27 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel VerticalAlignment="Top">
                                         <TextBlock x:Name="PrepStage" FontSize="13.5" FontWeight="SemiBold" Foreground="White" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock x:Name="PrepCount" FontSize="11.5" Foreground="{StaticResource TextMute}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
+                                        <Border Style="{StaticResource Chip}" Margin="0,2,0,0" Padding="7,0,7,1">
+                                            <Border.Visibility>
+                                                <MultiBinding Converter="{StaticResource ChipVis}">
+                                                    <Binding Path="Text" ElementName="PrepCount"/>
+                                                    <Binding Path="Visibility" ElementName="PrepCount"/>
+                                                </MultiBinding>
+                                            </Border.Visibility>
+                                            <TextBlock x:Name="PrepCount" FontSize="11.5" Foreground="#CCFFFFFF" TextTrimming="CharacterEllipsis"/>
+                                        </Border>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Right" Margin="14,0,0,0">
                                         <TextBlock x:Name="PrepEta" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource PsCyan}" HorizontalAlignment="Right"/>
-                                        <TextBlock x:Name="PrepElapsed" FontSize="11.5" Foreground="{StaticResource TextMute}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+                                        <Border Style="{StaticResource Chip}" HorizontalAlignment="Right" Margin="0,2,0,0" Padding="7,0,7,1">
+                                            <Border.Visibility>
+                                                <MultiBinding Converter="{StaticResource ChipVis}">
+                                                    <Binding Path="Text" ElementName="PrepElapsed"/>
+                                                    <Binding Path="Visibility" ElementName="PrepElapsed"/>
+                                                </MultiBinding>
+                                            </Border.Visibility>
+                                            <TextBlock x:Name="PrepElapsed" FontSize="11.5" Foreground="#CCFFFFFF"/>
+                                        </Border>
                                         <Button x:Name="PrepAgain" Style="{StaticResource PrepButton}"
                                                 Margin="0,3,0,0" HorizontalAlignment="Right" Visibility="Collapsed" Click="PrepAgain_Click"/>
                                     </StackPanel>

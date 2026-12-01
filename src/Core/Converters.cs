@@ -33,6 +33,16 @@ namespace VILauncher.Core
         public object ConvertBack(object value, Type t, object p, CultureInfo c) => Binding.DoNothing;
     }
 
+    /// <summary>A plate under a line of text (the Chip style): shown only while the text is, and
+    /// has words: (the text, its visibility).</summary>
+    public sealed class ChipVis : IMultiValueConverter
+    {
+        public object Convert(object[] v, Type t, object p, CultureInfo c) =>
+            v.Length > 1 && v[0] is string s && s.Length > 0 && v[1] is Visibility vis && vis == Visibility.Visible
+                ? Visibility.Visible : Visibility.Collapsed;
+        public object[] ConvertBack(object value, Type[] t, object p, CultureInfo c) => null;
+    }
+
     /// <summary>True for anything but null.</summary>
     public sealed class SomeBool : IValueConverter
     {

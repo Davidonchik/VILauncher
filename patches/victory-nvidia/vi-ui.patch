@@ -51,6 +51,21 @@ index 3a4050cf..b0f2725d 100644
          #[cfg(windows)]
          Command::UpscalerCheck { output, device, present, validate, iterations, validate_framegen, lifecycle, frames, focus_wait, combined } => {
              let size = output
+diff --git a/apps/victory/src/warm.rs b/apps/victory/src/warm.rs
+index c8298d7d..943bbfb2 100644
+--- a/apps/victory/src/warm.rs
++++ b/apps/victory/src/warm.rs
+@@ -236,7 +236,9 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
+                                 state.0.push(ms);
+                                 state.1 += usize::from(!there);
+                                 let count = state.0.len();
+-                                if count.is_multiple_of(1000) {
++                                // Often enough for a launcher's progress (VI-Launcher shows it): every 1000
++                                // left a preload of 2,679 at 0 % for minutes.
++                                if count.is_multiple_of(20) || count == total {
+                                     println!("{count} of {}, {:.0} s", total, began.elapsed().as_secs_f64());
+                                 }
+                                 drop(state);
 diff --git a/crates/victory-gpu/src/host.rs b/crates/victory-gpu/src/host.rs
 index ac3bbcba..fcd8af49 100644
 --- a/crates/victory-gpu/src/host.rs

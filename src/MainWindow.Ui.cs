@@ -977,6 +977,19 @@ namespace VILauncher
             UpdateState();
             await Save("install");
             Cfg.VictoryExe = had;
+            // An update building: the parts compiled, then the last step.
+            updating = true;
+            parts = 530; partsDone = 312; partsBuilt = 220;
+            partsStarted = DateTime.UtcNow.AddSeconds(-150);
+            UpdateState();
+            await Save("building");
+            linkStarted = DateTime.UtcNow.AddSeconds(-40);
+            partsDone = 529;
+            UpdateState();
+            await Save("linking");
+            updating = false;
+            parts = partsDone = partsBuilt = 0;
+            partsStarted = linkStarted = default;
             latest = null;
             UpdateState();
             ShowLaunch(Loc.T("Starting"));

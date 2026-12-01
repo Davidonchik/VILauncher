@@ -48,6 +48,16 @@ namespace VILauncher.Core
         [DataMember(Order = 9)] public bool GameDefaultsApplied { get => gameDefaults; set => Set(ref gameDefaults, value); }
         /// <summary>A clone of VIctory-NVIDIA's source to build the releases from (empty: found, or made).</summary>
         [DataMember(Order = 11)] public string VictorySource { get => victorySource; set => Set(ref victorySource, value ?? ""); }
+        /// <summary>How long the last build took on this PC, for the time left shown during the
+        /// next: seconds a part compiled took, and the last step (the program optimised as one).
+        /// 0: not measured yet.</summary>
+        [DataMember(Order = 12)] public double BuildSecondsPerPart { get => buildPerPart; set => Set(ref buildPerPart, value); }
+        [DataMember(Order = 13)] public double BuildLinkSeconds { get => buildLink; set => Set(ref buildLink, value); }
+        /// <summary>The parts the last build had (Cargo counts some twice, as a build tool and for
+        /// the program): what the next one is shown out of.</summary>
+        [DataMember(Order = 14)] public int BuildParts { get => buildParts; set => Set(ref buildParts, value); }
+        double buildPerPart, buildLink;
+        int buildParts;
 
         public string BackgroundFolder => string.IsNullOrWhiteSpace(BackgroundDir) ? DefaultBackgrounds : BackgroundDir;
 

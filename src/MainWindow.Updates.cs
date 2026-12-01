@@ -197,9 +197,16 @@ namespace VILauncher
             Log(Loc.F("UpdAvailable", tag), LogLevel.Accent);
             UpdateUpdates();
             var source = Updater.FindSource(Cfg.VictorySource, Cfg.VictoryExe);
+            parts = partsDone = partsBuilt = 0;
+            partsStarted = linkStarted = default;
+            // The time left counts down while Cargo says nothing (its last step is minutes long).
+            if (updTick == null) updTick = Timer(1000, () => { if (updating) UpdateState(); }, repeat: true);
+            updTick.Start();
             var built = await Updater.BuildOurs(source, tag, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);   // the last lines first
+            updTick.Stop();
             updating = false;
+            if (built != null) RememberBuildTimes();
             if (built == null)
             {
                 if (updError.Length == 0) updError = Loc.F("UpdErr_build", tag);
@@ -230,6 +237,28 @@ namespace VILauncher
             {
                 updError = Loc.F("UpdErr_" + line.Substring(4), tag);
             }
+            else if (line.StartsWith("PARTS "))
+            {
+                int.TryParse(line.Substring(6), out parts);
+                // The last build's count where there is one: Cargo builds some packages twice.
+                if (Cfg.BuildParts > 0 && Math.Abs(Cfg.BuildParts - parts) < parts / 2) parts = Cfg.BuildParts;
+                partsStarted = DateTime.UtcNow;
+            }
+            else if (line == "PART fresh" || line == "PART built")
+            {
+                partsDone++;
+                if (line == "PART built") partsBuilt++;
+                if (partsStarted == default) partsStarted = DateTime.UtcNow;
+                // More parts than counted: the count grows with them (the program stays last).
+                if (parts > 0 && partsDone >= parts) parts = partsDone + 1;
+                // Not on each part: the panel's text is set every second.
+                return;
+            }
+            else if (line == "LINK")
+            {
+                linkStarted = DateTime.UtcNow;
+                Log(Loc.T("UpdLinking"));
+            }
             else if (line.StartsWith("LOG "))
             {
                 var text = line.Substring(4).Trim();
@@ -238,6 +267,58 @@ namespace VILauncher
             }
             UpdateUpdates();
         }
+
+        // ------------------------------------------------------------------ the time a build has left
+
+        /// <summary>The parts of the build (its packages), those done (fresh from the last build or
+        /// compiled now) and those compiled now; when they began, and when the last step began:
+        /// the program optimised as one (fat LTO), minutes on one core with nothing said.</summary>
+        int parts, partsDone, partsBuilt;
+        DateTime partsStarted, linkStarted;
+        DispatcherTimer updTick;
+
+        /// <summary>The steps' lengths on a PC not measured yet: on a Ryzen 7 5800X a first build
+        /// (v2026.12.01.01-test) compiled its 96 parts in 75 s and took 270 s over the last step.</summary>
+        const double DefaultLinkSeconds = 270, DefaultSecondsPerPart = 0.8;
+
+        bool Compiling => updating && parts > 0 && partsStarted != default;
+
+        /// <summary>The build's seconds left: the parts not done at the rate this build compiles
+        /// them (this PC's last build's until a few are done), then the last step as long as it
+        /// took here last time.</summary>
+        double BuildSecondsLeft()
+        {
+            var now = DateTime.UtcNow;
+            var link = Cfg.BuildLinkSeconds > 0 ? Cfg.BuildLinkSeconds : DefaultLinkSeconds;
+            if (linkStarted != default)
+            {
+                // Longer than last time: a little more each second, not a "5 s" that never ends.
+                var spent = (now - linkStarted).TotalSeconds;
+                return Math.Max(link - spent, 10 + 0.1 * spent);
+            }
+            var measured = partsBuilt >= 8 ? (now - partsStarted).TotalSeconds / partsBuilt : 0;
+            var known = Cfg.BuildSecondsPerPart > 0 ? Cfg.BuildSecondsPerPart : DefaultSecondsPerPart;
+            var perPart = measured > 0 ? (measured + known) / 2 : known;
+            // The program itself is the last part: its time is the last step's.
+            var left = Math.Max(0, parts - partsDone - 1);
+            return left * perPart + link;
+        }
+
+        /// <summary>This build's times, for the next: kept only for a build that compiled enough
+        /// to say something, and ended in the last step.</summary>
+        void RememberBuildTimes()
+        {
+            if (partsDone > 0) Cfg.BuildParts = partsDone;
+            if (linkStarted == default) { Restart(saveTimer); return; }
+            var now = DateTime.UtcNow;
+            Cfg.BuildLinkSeconds = Math.Round((now - linkStarted).TotalSeconds);
+            if (partsBuilt >= 8 && partsStarted != default)
+                Cfg.BuildSecondsPerPart = Math.Round((linkStarted - partsStarted).TotalSeconds / partsBuilt, 2);
+            Restart(saveTimer);
+        }
+
+        static string Seconds(double s) =>
+            s >= 90 ? Loc.F("UpdEta", (int)Math.Ceiling(s / 60)) : Loc.F("UpdEtaSeconds", Math.Max(5, (int)(Math.Ceiling(s / 5) * 5)));
 
         /// <summary>The exe waiting, put in place while the game is closed.</summary>
         void InstallReady()
@@ -285,11 +366,26 @@ namespace VILauncher
             await ApplyFirstRunDefaults();
         }
 
-        /// <summary>A rough time left for the panel beside Play: a release build is minutes,
-        /// the clone/patch before it about one.</summary>
+        /// <summary>What the panel beside Play says of the build: the parts done, or the last step.</summary>
+        string BuildStepText() =>
+            linkStarted != default ? Loc.T("UpdLinking")
+            : Loc.F("UpdParts", Math.Min(partsDone, parts), parts);
+
+        /// <summary>How far the build is, 0 to 100, by time: elapsed over elapsed and left.</summary>
+        double BuildPercent()
+        {
+            var elapsed = (DateTime.UtcNow - partsStarted).TotalSeconds;
+            var left = BuildSecondsLeft();
+            return Math.Min(99, 100 * elapsed / Math.Max(1, elapsed + left));
+        }
+
+        /// <summary>The time left for the panel beside Play: during the build counted from its
+        /// parts and this PC's last build (<see cref="BuildSecondsLeft"/>); before it, rough: the
+        /// clone/patch is about a minute.</summary>
         string UpdateEtaText()
         {
             if (!updating) return Loc.F("UpdEta", 1);
+            if (Compiling) return Seconds(BuildSecondsLeft());
             var build = updBuildStarted != default;
             var began = build ? updBuildStarted : updStarted;
             if (began == default) return Loc.F("UpdEta", 2);

@@ -48,6 +48,16 @@
         <GradientStop Color="#0FFFFFFF" Offset="1"/>
     </LinearGradientBrush>
 
+    <!-- Under thin, small text on glass: a darker rounded plate, so it reads over a bright picture. -->
+    <Style x:Key="Chip" TargetType="Border">
+        <Setter Property="Background" Value="#4D000000"/>
+        <Setter Property="BorderBrush" Value="#14FFFFFF"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Padding" Value="8,1,8,2"/>
+        <Setter Property="HorizontalAlignment" Value="Left"/>
+    </Style>
+
     <LinearGradientBrush x:Key="ViGradient" StartPoint="0,0" EndPoint="1,1">
         <GradientStop Color="#FF8B5CF6" Offset="0"/>
         <GradientStop Color="#FFFF3D9A" Offset="0.55"/>
@@ -65,6 +75,7 @@
     <c:PillRadius x:Key="PillRadius"/>
     <c:SplitRadius x:Key="SplitRadius"/>
     <c:SomeVis x:Key="SomeVis"/>
+    <c:ChipVis x:Key="ChipVis"/>
     <c:SomeVis x:Key="NoneVis" Invert="True"/>
     <c:SomeBool x:Key="SomeBool"/>
 

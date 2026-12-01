@@ -324,13 +324,15 @@ namespace VILauncher
                 PrepPanel.Visibility = Visibility.Visible;
                 PrepPanel.ToolTip = updStep.Length > 0 ? updStep : null;
                 PrepStage.Text = Loc.T(installingTools ? "ToolsPanelTitle" : updating ? "UpdTitle" : "UpdCheckingTitle");
-                PrepCount.Text = updStep.Length > 0 ? updStep : Loc.T("UpdPleaseWait");
+                PrepCount.Text = Compiling ? BuildStepText() : updStep.Length > 0 ? updStep : Loc.T("UpdPleaseWait");
                 PrepEta.Text = UpdateEtaText();
                 PrepEta.Visibility = Visibility.Visible;
                 PrepElapsed.Text = Loc.T("UpdBackground");
                 PrepElapsed.Visibility = Visibility.Visible;
                 PrepAgain.Visibility = Visibility.Collapsed;
-                PrepBar.Visibility = Visibility.Collapsed;
+                // During the build itself: how far it is.
+                PrepBar.Visibility = Compiling ? Visibility.Visible : Visibility.Collapsed;
+                if (Compiling) PrepBar.Value = BuildPercent();
                 UpdateLine.Visibility = Visibility.Collapsed;
                 return;
             }
@@ -832,10 +834,8 @@ namespace VILauncher
                 var done = long.Parse(m.Groups[1].Value);
                 var all = long.Parse(m.Groups[2].Value);
                 var secs = double.Parse(m.Groups[3].Value);
-                PrepStage.Text = Loc.T("PrepPipelines");
-                PrepCount.Text = Loc.F("PrepPipesN", done.ToString("N0"), all.ToString("N0"))
-                    + (done > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (done / secs).ToString("0.0")) : "");
-                ShowPrep(all > 0 ? done * 100.0 / all : 0, secs);
+                prepDone = Math.Max(prepDone, done);
+                ShowPipes(prepDone, all, secs);
                 return;
             }
             if ((m = Regex.Match(line, @"(\d+) pipelines known,.*?(\d+) to make")).Success)
@@ -847,6 +847,17 @@ namespace VILauncher
                 PrepEta.Text = Loc.T("PrepEtaSoon");
                 PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
                 PrepBar.Value = 0;
+                // VIctory says how far it is only every 1000 pipelines (minutes apart): the
+                // pipelines it marks done, one line each in warm-done.txt, are counted here every
+                // second, and the time spent runs on meanwhile.
+                prepClock = DateTime.UtcNow;
+                prepAll = all;
+                prepDone = 0;
+                prepBaseline = DoneLines();
+                if (prepTick == null)
+                    prepTick = Timer(1000, PipesTick, repeat: true);
+                prepReported = 0;
+                prepTick.Start();
                 return;
             }
             if ((m = Regex.Match(line, @"(\d+) shaders in the cache, (\d+) do not translate, (\d+) s")).Success)
@@ -861,11 +872,72 @@ namespace VILauncher
             }
         }
 
+        /// <summary>When the pipelines began here, VIctory's last word on the time they took, and
+        /// the tick that keeps the time spent going between its words; the pipelines to make, those
+        /// done, and the lines warm-done.txt had when they began.</summary>
+        DateTime prepClock;
+        double prepReported;
+        DispatcherTimer prepTick;
+        long prepAll, prepDone, prepBaseline;
+
+        /// <summary>Where the preload marks each pipeline made (VIctory's warm.rs: `warm-done.txt`
+        /// beside the shader cache), in the default cache folder.</summary>
+        static string DoneFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "victory", "cache", "pipelines", "warm-done.txt");
+
+        /// <summary>The lines in warm-done.txt (0 if it is not there), read while VIctory writes it.</summary>
+        static long DoneLines()
+        {
+            try
+            {
+                using (var s = new FileStream(DoneFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                {
+                    var buf = new byte[1 << 16];
+                    long n = 0;
+                    int got;
+                    while ((got = s.Read(buf, 0, buf.Length)) > 0)
+                        for (int i = 0; i < got; i++) if (buf[i] == (byte)'\n') n++;
+                    return n;
+                }
+            }
+            catch { return 0; }
+        }
+
+        void PipesTick()
+        {
+            if (warmup == null) { prepTick.Stop(); prepClock = default; prepAll = 0; return; }
+            if (prepClock == default) return;
+            var spent = (DateTime.UtcNow - prepClock).TotalSeconds;
+            if (prepAll > 0)
+            {
+                var made = Math.Min(prepAll, Math.Max(0, DoneLines() - prepBaseline));
+                if (made > prepDone)
+                {
+                    prepDone = made;
+                    ShowPipes(prepDone, prepAll, spent);
+                    return;
+                }
+            }
+            if (spent > prepReported) PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(TimeSpan.FromSeconds(spent)));
+        }
+
+        /// <summary>The pipelines made of those to make, after <paramref name="secs"/>.</summary>
+        void ShowPipes(long done, long all, double secs)
+        {
+            PrepStage.Text = Loc.T("PrepPipelines");
+            PrepCount.Text = Loc.F("PrepPipesN", done.ToString("N0"), all.ToString("N0"))
+                + (done > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (done / secs).ToString("0.0")) : "");
+            ShowPrep(all > 0 ? done * 100.0 / all : 0, secs);
+        }
+
         void ShowPrep(double percent, double seconds)
         {
             percent = Math.Max(0, Math.Min(100, percent));
             PlayText.Text = percent.ToString("0") + "%";
             PrepBar.Value = percent;
+            prepReported = seconds;
+            // The clock here never goes back when VIctory's own lags behind it.
+            if (prepClock != default) seconds = Math.Max(seconds, (DateTime.UtcNow - prepClock).TotalSeconds);
             var elapsed = TimeSpan.FromSeconds(Math.Max(0, seconds));
             PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(elapsed));
             if (percent >= 1 && seconds > 1)

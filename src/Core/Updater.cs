@@ -48,7 +48,9 @@ namespace VILauncher.Core
         public const string Host = "https://codeberg.org/";
         public const string RepoUrl = Host + Repo + ".git";
 
-        static string Data => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VI-Launcher");
+        /// <summary>The launcher's own folder for builds (<c>VI_LAUNCHER_DATA</c>: another, for tests).</summary>
+        static string Data => Environment.GetEnvironmentVariable("VI_LAUNCHER_DATA")
+            ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VI-Launcher");
         /// <summary>Where a build goes when no victory.exe was picked: the launcher's own folder.</summary>
         public static string DefaultExe => Path.Combine(Data, "victory", "victory.exe");
         /// <summary>The checkout a release is built in, and Cargo's output (kept: the next build reuses it).</summary>
@@ -269,7 +271,35 @@ namespace VILauncher.Core
             var rustup = Proc.Which("rustup.exe", @"%USERPROFILE%\.cargo\bin\rustup.exe");
             if (rustup != null) await Run(rustup, new[] { "toolchain", "install" }, BuildDir, null, say, stop);
             var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["VICTORY_BUILD_NAME"] = tag + "-vi" };
-            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", "victory" }, BuildDir, env, say, stop, ProcessPriorityClass.BelowNormal) != 0)
+            // How many parts the build has, for the progress shown: "PARTS n"; and the program's own
+            // parts (victory-gpu, victory-hle…), once all are done the program itself is compiled.
+            var (parts, direct) = await Parts(cargo, env, stop);
+            if (parts > 0) say("PARTS " + parts);
+            // Cargo's messages as JSON on its output: each part done is "PART built" (compiled now)
+            // or "PART fresh" (from the last build); "LINK" when the program itself is compiled,
+            // the long last step (the whole program optimised as one, on one core).
+            var waiting = new HashSet<string>(direct);
+            var linking = false;
+            Action<string> told = line =>
+            {
+                if (line.StartsWith("LOG {"))
+                {
+                    if (!line.Contains("\"reason\":\"compiler-artifact\"") || line.Contains("\"custom-build\"")) return;
+                    say(line.Contains("\"fresh\":true") ? "PART fresh" : "PART built");
+                    var name = Regex.Match(line, "\"target\":\\{[^}]*?\"name\":\"([^\"]+)\"").Groups[1].Value.Replace('_', '-');
+                    lock (waiting)
+                    {
+                        if (waiting.Remove(name) && waiting.Count == 0 && !linking)
+                        {
+                            linking = true;
+                            say("LINK");
+                        }
+                    }
+                    return;
+                }
+                say(line);
+            };
+            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", "victory", "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
             {
                 say("ERR build");
                 return null;
@@ -278,6 +308,29 @@ namespace VILauncher.Core
             var info = BuildOf(built);
             if (!info.Ours || info.Tag != tag) { say("ERR build"); return null; }
             return built;
+        }
+
+        /// <summary>The packages the build of victory compiles (each about one part; 0 if
+        /// <c>cargo tree</c> could not tell), and the program's own direct ones (by name).</summary>
+        static async Task<(int, string[])> Parts(string cargo, IDictionary<string, string> env, CancellationToken stop)
+        {
+            var seen = new HashSet<string>();
+            var direct = new HashSet<string>();
+            // --prefix depth: "1victory-gpu v0.1.0 (...)" for a direct one.
+            var code = await Run(cargo, new[] { "tree", "--locked", "-p", "victory", "-e", "normal,build", "--prefix", "depth", "-f", "{p}" }, BuildDir, env,
+                line =>
+                {
+                    if (!line.StartsWith("LOG ")) return;
+                    var m = Regex.Match(line.Substring(4).Trim(), @"^(\d+)([\w-]+) (v\S+)");
+                    if (!m.Success) return;
+                    lock (seen)
+                    {
+                        seen.Add(m.Groups[2].Value + " " + m.Groups[3].Value);
+                        // As a target's name in Cargo's messages, with - for _ (serde_json).
+                        if (m.Groups[1].Value == "1") direct.Add(m.Groups[2].Value.Replace('_', '-'));
+                    }
+                }, stop);
+            return code == 0 ? (seen.Count, direct.ToArray()) : (0, new string[0]);
         }
 
         /// <summary>The release's own victory.exe, downloaded; null if it could not be.</summary>
