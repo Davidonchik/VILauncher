@@ -15,7 +15,7 @@ using System.Web.Script.Serialization;
 
 namespace VILauncher.Core
 {
-    /// <summary>A release of VIctory-NVIDIA on Codeberg.</summary>
+    /// <summary>A release of Darner (once VIctory-NVIDIA) on codefloe.</summary>
     public sealed class Release
     {
         public string Tag;
@@ -34,20 +34,21 @@ namespace VILauncher.Core
     }
 
     /// <summary>
-    /// VIctory-NVIDIA by its releases only: the newest release's tag from Codeberg (where the
-    /// project went when its GitHub repository was taken down, 2026-12-01), and that release
+    /// Darner (once VIctory-NVIDIA) by its releases only: the newest release's tag from codefloe (where the
+    /// project is after its GitHub and Codeberg repositories went, 2026-12-02), and that release
     /// built with VI-Launcher's interface (the patch in <c>patches\victory-nvidia</c>, carried in
     /// the exe) from a clone of its source, so the game's menu, window and restarts stay ours;
     /// else the release's own victory.exe.
     /// </summary>
     public static class Updater
     {
-        /// <summary>The project on Codeberg: VIctory-NVIDIA until v2026.12.01.01-test, renamed Darner
-        /// with v2026.12.01.02 (the old path leads there). A clone of any of its names is the same
-        /// project (<see cref="IsClone"/>).</summary>
-        public const string Repo = "TrustNo1-Coder/Darner";
-        static readonly string[] OldRepos = { "TrustNo1-Coder/VIctory-NVIDIA" };
-        public const string Host = "https://codeberg.org/";
+        /// <summary>The project on codefloe, where it went when its Codeberg repository was gone
+        /// (2026-12-02; on GitHub before that): VIctory-NVIDIA until v2026.12.01.01-test, Darner
+        /// from v2026.12.01.02. A clone of any of its names and places is the same project
+        /// (<see cref="IsClone"/>).</summary>
+        public const string Repo = "TrustNo1/Darner";
+        static readonly string[] OldRepos = { "TrustNo1-Coder/Darner", "TrustNo1-Coder/VIctory-NVIDIA" };
+        public const string Host = "https://codefloe.com/";
         public const string RepoUrl = Host + Repo + ".git";
 
         /// <summary>The program a checkout builds: Darner's (apps\darner) or, before the rename,
@@ -87,7 +88,7 @@ namespace VILauncher.Core
                 {
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("VI-Launcher");
                     http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-                    // Forgejo's API (Codeberg): the same fields as GitHub's for a release.
+                    // Forgejo's API (codefloe): the same fields as GitHub's for a release.
                     var json = await http.GetStringAsync(Host + "api/v1/repos/" + Repo + "/releases/latest").ConfigureAwait(false);
                     var root = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
                     var r = new Release { Tag = Convert.ToString(root["tag_name"]) };
@@ -187,7 +188,7 @@ namespace VILauncher.Core
             try
             {
                 var config = Path.Combine(dir, ".git", "config");
-                // The same path on GitHub (before 2026-12-01) and on Codeberg.
+                // Its paths on GitHub, on Codeberg and on codefloe.
                 var text = File.Exists(config) ? File.ReadAllText(config) : "";
                 return new[] { Repo }.Concat(OldRepos).Any(r => text.IndexOf(r, StringComparison.OrdinalIgnoreCase) >= 0);
             }
@@ -226,9 +227,9 @@ namespace VILauncher.Core
                 source = OwnSource;
             }
             say("STEP fetch");
-            // A clone made from GitHub fetches from Codeberg now. Its origin is pointed there too:
+            // A clone made from GitHub or Codeberg fetches from codefloe now. Its origin is pointed there too:
             // a partial clone (ours: --filter=blob:none) gets the files it lacks from its origin,
-            // and GitHub's is gone.
+            // and those are gone.
             if (source == OwnSource) await Run(git, new[] { "-C", source, "remote", "set-url", "origin", RepoUrl }, source, null, say, stop);
             if (await Run(git, new[] { "-C", source, "fetch", "--tags", "--force", RepoUrl }, source, null, say, stop) != 0) { say("ERR fetch"); return null; }
 

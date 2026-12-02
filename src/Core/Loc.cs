@@ -126,7 +126,7 @@ namespace VILauncher.Core
             ["UpdDevBuild"] = ("сборка не из релиза", "not a release build"),
             ["UpdUnknown"] = ("Версия darner.exe не определена", "darner.exe's version is not known"),
             ["UpdLatest"] = ("Последний релиз: {0} от {1}", "Latest release: {0} of {1}"),
-            ["UpdOffline"] = ("Не удалось проверить релизы на Codeberg", "Could not check the releases on Codeberg"),
+            ["UpdOffline"] = ("Не удалось проверить релизы Darner", "Could not check Darner's releases"),
             ["UpdChecking"] = ("Проверяю релизы…", "Checking the releases…"),
             ["UpdCheckingTitle"] = ("Проверка обновлений", "Checking for updates"),
             ["UpdTitle"] = ("Обновление Darner", "Updating Darner"),
