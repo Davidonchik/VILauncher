@@ -1,7 +1,7 @@
 <h1 align="center">VI-Launcher</h1>
 
 <p align="center">
-  A launcher for <a href="https://codeberg.org/TrustNo1-Coder/VIctory-NVIDIA">VIctory-NVIDIA</a>
+  A launcher for <a href="https://codeberg.org/TrustNo1-Coder/Darner">Darner</a>
 </p>
 
 <p align="center">
@@ -12,7 +12,7 @@
 
 One-click play, game settings synced with the in-game F1 menu, a redesigned F1 menu for
 keyboard, mouse and gamepad, and automatic updates built from each new release. Press
-**Play** and it runs `victory.exe play` with your copy of the game, without a console window.
+**Play** and it runs `darner.exe play` with your copy of the game, without a console window.
 
 ## Screenshots
 
@@ -44,26 +44,26 @@ keyboard, mouse and gamepad, and automatic updates built from each new release. 
 1. Download `VI-Launcher-Setup.exe` (or the portable `VI-Launcher.exe`) from
    [Releases](../../releases) and run it.
 2. In **Settings**, point it at `game_scarlett_master.exe` in the game's folder (or press **Find**).
-3. On **Home**, press **Install**: the launcher gets the newest VIctory-NVIDIA release's source
-   and builds `victory.exe` with the VI interface (a few minutes, once).
-4. Press **Play**. When VIctory-NVIDIA has a new release, Home shows **Update | Skip**.
+3. On **Home**, press **Install**: the launcher gets the newest Darner release's source
+   and builds `darner.exe` with the VI interface (a few minutes, once).
+4. Press **Play**. When Darner has a new release, Home shows **Update | Skip**.
 
 The build needs [git](https://git-scm.com), [Rust](https://rustup.rs) and the
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with C++.
 When one of them is missing, the launcher lists it in a window and, with **Install all**,
 installs it from its publisher with winget (about 3–6 GB, 10–20 minutes).
 
-The game and `victory.exe` are not included.
+The game and `darner.exe` are not included.
 
 ## Screens
 
-- **Home**: Play (Close the game while it runs), the build date of `victory.exe`, and four
+- **Home**: Play (Close the game while it runs), the build date of `darner.exe`, and four
   quick settings: the console's picture (Series X / S), DLSS, frame generation, mouse and
   keyboard. A click, Enter or A moves a quick setting to its next value.
 - **Game**: every setting of the game's F1 menu, by the menu's own tabs.
 - **Settings**: where `game_scarlett_master.exe` is (with **Find**), hiding the launcher while
-  playing, VIctory-NVIDIA updates, language, interface sounds (off at first), backgrounds.
-  `victory.exe` is the launcher's own: it builds each release and puts it in place.
+  playing, Darner updates, language, interface sounds (off at first), backgrounds.
+  `darner.exe` is the launcher's own: it builds each release and puts it in place.
 - **Log**: the game's output and what the launcher did.
 
 The look follows PlayStation's: light display type, PlayStation blue for the focus and the
@@ -77,19 +77,19 @@ the game closes.
 
 ## One settings file for the launcher and the game
 
-The game keeps its settings in `%LOCALAPPDATA%\victory\victory-settings.txt`
-(`VICTORY_X=value` lines). `victory play` applies it at every start and the F1 menu saves to
+The game keeps its settings in `%LOCALAPPDATA%\darner\darner-settings.txt`
+(`DARNER_X=value` lines). `darner play` applies it at every start and the F1 menu saves to
 it. The launcher edits the same file, keeps the lines it does not know, and watches it, so a
 change made in F1 shows in the launcher at once and a change made in the launcher shows in F1
-the next time it opens. The list of settings comes from `victory.exe menu-items`; for an older
-`victory.exe` the launcher has a copy (`src\Assets\victory-menu.json`).
+the next time it opens. The list of settings comes from `darner.exe menu-items`; for an older
+`darner.exe` the launcher has a copy (`src\Assets\victory-menu.json`).
 
 On its first start the launcher turns on mouse and keyboard (`VICTORY_MNK`, with mouse capture)
 unless the file already says otherwise.
 
 ## In the game
 
-With a `victory.exe` from the `vi/ps5-ui` branch:
+With a `darner.exe` from the `vi/ps5-ui` branch:
 
 - **F1** opens the settings menu, **F3** the stats panel, **F2** what limits the frame rate.
   The menu works with the keyboard (arrows, Enter, Esc, Tab / Q / E for tabs), the mouse
@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File .\build-release.ps1
 ```
 
 It writes `dist\VI-Launcher.exe` and `dist\VI-Launcher-Setup.exe` (the launcher alone; it
-builds `victory.exe` on its first start) and needs Inno Setup 6
+builds `darner.exe` on its first start) and needs Inno Setup 6
 (`winget install JRSoftware.InnoSetup`).
 
 `VI-Launcher.exe --shot <folder>` renders each screen to PNG and exits.
@@ -146,6 +146,6 @@ go to `crash.log` next to it.
 
 ## Notes
 
-- The launcher contains no game data and no part of VIctory-NVIDIA: it starts the
-  `victory.exe` you point it to.
+- The launcher contains no game data and no part of Darner: it starts the
+  `darner.exe` you point it to.
 - License: GPL-3.0-or-later.

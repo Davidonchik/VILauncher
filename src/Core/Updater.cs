@@ -42,17 +42,23 @@ namespace VILauncher.Core
     /// </summary>
     public static class Updater
     {
-        /// <summary>The project's path, the same on Codeberg as it was on GitHub (a clone made
-        /// from either is the same project: <see cref="IsClone"/>).</summary>
-        public const string Repo = "TrustNo1-Coder/VIctory-NVIDIA";
+        /// <summary>The project on Codeberg: VIctory-NVIDIA until v2026.12.01.01-test, renamed Darner
+        /// with v2026.12.01.02 (the old path leads there). A clone of any of its names is the same
+        /// project (<see cref="IsClone"/>).</summary>
+        public const string Repo = "TrustNo1-Coder/Darner";
+        static readonly string[] OldRepos = { "TrustNo1-Coder/VIctory-NVIDIA" };
         public const string Host = "https://codeberg.org/";
         public const string RepoUrl = Host + Repo + ".git";
+
+        /// <summary>The program a checkout builds: Darner's (apps\darner) or, before the rename,
+        /// VIctory's (apps\victory).</summary>
+        static string Program(string checkout) => Directory.Exists(Path.Combine(checkout, "apps", "darner")) ? "darner" : "victory";
 
         /// <summary>The launcher's own folder for builds (<c>VI_LAUNCHER_DATA</c>: another, for tests).</summary>
         static string Data => Environment.GetEnvironmentVariable("VI_LAUNCHER_DATA")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VI-Launcher");
-        /// <summary>Where a build goes when no victory.exe was picked: the launcher's own folder.</summary>
-        public static string DefaultExe => Path.Combine(Data, "victory", "victory.exe");
+        /// <summary>Where a build goes when no program was picked: the launcher's own folder.</summary>
+        public static string DefaultExe => Path.Combine(Data, "darner", "darner.exe");
         /// <summary>The checkout a release is built in, and Cargo's output (kept: the next build reuses it).</summary>
         public static string BuildDir => Path.Combine(Data, "victory-build");
         public static string TargetDir => Path.Combine(Data, "victory-target");
@@ -88,7 +94,7 @@ namespace VILauncher.Core
                     if (root.TryGetValue("published_at", out var p) && DateTime.TryParse(Convert.ToString(p), out var when)) r.Published = when;
                     if (root.TryGetValue("assets", out var a) && a is object[] assets)
                         foreach (Dictionary<string, object> asset in assets)
-                            if (string.Equals(Convert.ToString(asset["name"]), "victory.exe", StringComparison.OrdinalIgnoreCase))
+                            if (Regex.IsMatch(Convert.ToString(asset["name"]), @"^(darner|victory)\.exe$", RegexOptions.IgnoreCase))
                                 r.ExeUrl = Convert.ToString(asset["browser_download_url"]);
                     return IsTag(r.Tag) ? r : null;
                 }
@@ -151,7 +157,7 @@ namespace VILauncher.Core
         public static bool IsSource(string dir) =>
             !string.IsNullOrEmpty(dir)
             && (Directory.Exists(Path.Combine(dir, ".git")) || File.Exists(Path.Combine(dir, ".git")))
-            && File.Exists(Path.Combine(dir, "crates", "victory-gpu", "Cargo.toml"));
+            && (File.Exists(Path.Combine(dir, "crates", "darner-gpu", "Cargo.toml")) || File.Exists(Path.Combine(dir, "crates", "victory-gpu", "Cargo.toml")));
 
         /// <summary>A clone of VIctory-NVIDIA on this PC: the one set, beside the folder of
         /// victory.exe, or the launcher's own.</summary>
@@ -170,7 +176,8 @@ namespace VILauncher.Core
             // worktree of one), one named for it first.
             return places
                 .Where(p => IsSource(p) && IsClone(p))
-                .OrderBy(p => Path.GetFileName(p).IndexOf("victory-nvidia", StringComparison.OrdinalIgnoreCase) < 0)
+                .OrderBy(p => Path.GetFileName(p).IndexOf("darner", StringComparison.OrdinalIgnoreCase) < 0
+                    && Path.GetFileName(p).IndexOf("victory-nvidia", StringComparison.OrdinalIgnoreCase) < 0)
                 .FirstOrDefault() ?? "";
         }
 
@@ -181,7 +188,8 @@ namespace VILauncher.Core
             {
                 var config = Path.Combine(dir, ".git", "config");
                 // The same path on GitHub (before 2026-12-01) and on Codeberg.
-                return File.Exists(config) && File.ReadAllText(config).IndexOf(Repo, StringComparison.OrdinalIgnoreCase) >= 0;
+                var text = File.Exists(config) ? File.ReadAllText(config) : "";
+                return new[] { Repo }.Concat(OldRepos).Any(r => text.IndexOf(r, StringComparison.OrdinalIgnoreCase) >= 0);
             }
             catch { return false; }
         }
@@ -270,10 +278,12 @@ namespace VILauncher.Core
             // by itself.
             var rustup = Proc.Which("rustup.exe", @"%USERPROFILE%\.cargo\bin\rustup.exe");
             if (rustup != null) await Run(rustup, new[] { "toolchain", "install" }, BuildDir, null, say, stop);
-            var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["VICTORY_BUILD_NAME"] = tag + "-vi" };
+            // The name the F3 panel shows (and BuildOf reads): Darner's switch, and VIctory's before it.
+            var program = Program(BuildDir);
+            var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["DARNER_BUILD_NAME"] = tag + "-vi", ["VICTORY_BUILD_NAME"] = tag + "-vi" };
             // How many parts the build has, for the progress shown: "PARTS n"; and the program's own
             // parts (victory-gpu, victory-hle…), once all are done the program itself is compiled.
-            var (parts, direct) = await Parts(cargo, env, stop);
+            var (parts, direct) = await Parts(cargo, program, env, stop);
             if (parts > 0) say("PARTS " + parts);
             // Cargo's messages as JSON on its output: each part done is "PART built" (compiled now)
             // or "PART fresh" (from the last build); "LINK" when the program itself is compiled,
@@ -299,12 +309,12 @@ namespace VILauncher.Core
                 }
                 say(line);
             };
-            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", "victory", "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
+            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", program, "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
             {
                 say("ERR build");
                 return null;
             }
-            var built = Path.Combine(TargetDir, "release", "victory.exe");
+            var built = Path.Combine(TargetDir, "release", program + ".exe");
             var info = BuildOf(built);
             if (!info.Ours || info.Tag != tag) { say("ERR build"); return null; }
             return built;
@@ -312,12 +322,12 @@ namespace VILauncher.Core
 
         /// <summary>The packages the build of victory compiles (each about one part; 0 if
         /// <c>cargo tree</c> could not tell), and the program's own direct ones (by name).</summary>
-        static async Task<(int, string[])> Parts(string cargo, IDictionary<string, string> env, CancellationToken stop)
+        static async Task<(int, string[])> Parts(string cargo, string program, IDictionary<string, string> env, CancellationToken stop)
         {
             var seen = new HashSet<string>();
             var direct = new HashSet<string>();
             // --prefix depth: "1victory-gpu v0.1.0 (...)" for a direct one.
-            var code = await Run(cargo, new[] { "tree", "--locked", "-p", "victory", "-e", "normal,build", "--prefix", "depth", "-f", "{p}" }, BuildDir, env,
+            var code = await Run(cargo, new[] { "tree", "--locked", "-p", program, "-e", "normal,build", "--prefix", "depth", "-f", "{p}" }, BuildDir, env,
                 line =>
                 {
                     if (!line.StartsWith("LOG ")) return;
@@ -341,7 +351,7 @@ namespace VILauncher.Core
             {
                 say("STEP download");
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-                var to = Path.Combine(Data, "victory-official", release.Tag, "victory.exe");
+                var to = Path.Combine(Data, "victory-official", release.Tag, Path.GetFileName(new Uri(release.ExeUrl).LocalPath));
                 Directory.CreateDirectory(Path.GetDirectoryName(to));
                 using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) })
                 {
@@ -359,7 +369,7 @@ namespace VILauncher.Core
 
         /// <summary>Puts <paramref name="built"/> in place of <paramref name="exe"/>; the old one
         /// stays beside it as victory-&lt;its build&gt;.exe (the two newest are kept).</summary>
-        public static void Install(string built, string exe)
+        public static string Install(string built, string exe)
         {
             if (string.IsNullOrWhiteSpace(exe)) exe = DefaultExe;
             var dir = Path.GetDirectoryName(exe);
@@ -372,9 +382,14 @@ namespace VILauncher.Core
                 foreach (var stale in Directory.GetFiles(dir, "victory-v20*.exe").OrderByDescending(File.GetLastWriteTimeUtc).Skip(2))
                     try { File.Delete(stale); } catch { }
             }
+            // Darner is darner.exe: put beside victory.exe under its own name, which the launcher
+            // runs from then on (the old one stays, as above).
+            var named = Path.Combine(dir, Path.GetFileName(built));
+            if (!string.Equals(named, exe, StringComparison.OrdinalIgnoreCase) && File.Exists(exe)) exe = named;
             File.Copy(built, exe + ".new", true);
             if (File.Exists(exe)) File.Replace(exe + ".new", exe, null);
             else File.Move(exe + ".new", exe);
+            return exe;
         }
 
         static void TryDelete(string dir)

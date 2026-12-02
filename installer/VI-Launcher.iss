@@ -1,8 +1,8 @@
-﻿; VI-Launcher installer: the launcher alone, per user, no admin. victory.exe is built by the
-; launcher on its first start (Install on Home), from VIctory-NVIDIA's source with our interface.
+﻿; VI-Launcher installer: the launcher alone, per user, no admin. darner.exe is built by the
+; launcher on its first start (Install on Home), from Darner's source with our interface.
 #define MyAppName "VI-Launcher"
-#define MyAppVersion "2.0.1.4"
-#define MyAppPublisher "VIctory-NVIDIA"
+#define MyAppVersion "2.0.1.5"
+#define MyAppPublisher "Darner"
 #define MyAppExeName "VI-Launcher.exe"
 
 [Setup]
@@ -24,7 +24,7 @@ ShowLanguageDialog=no
 LicenseFile=..\LICENSE
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=2.0.1.4
+VersionInfoVersion=2.0.1.5
 VersionInfoProductName=VI-Launcher
 
 [Languages]
@@ -44,7 +44,7 @@ Source: "README-RU.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\VI-Launcher"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "VIctory-NVIDIA launcher"
+Name: "{group}\VI-Launcher"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "Darner launcher"
 Name: "{autodesktop}\VI-Launcher"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]

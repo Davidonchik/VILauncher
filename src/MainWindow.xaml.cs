@@ -129,6 +129,8 @@ namespace VILauncher
             await LoadCatalog();
             await ApplyFirstRunDefaults();
             UpdateTexts();
+            // A newer launcher on GitHub: it is put in place before anything else (they come often).
+            if (!Shooting && await UpdateSelf(await SelfUpdate.Check())) return;
             if (!Shooting)
             {
                 InitUpdates();
@@ -139,6 +141,31 @@ namespace VILauncher
             await boot;
             if (Shooting) await Shots();
             if (App.DemoTools != null) _ = EnsureTools();
+        }
+
+        /// <summary>A newer launcher: asked in a window with one button, Update (it cannot be put
+        /// off: the launcher and the interface patch in it go together). Downloaded and started;
+        /// this one closes. True when it did; after a failure, Retry or go on with this one.</summary>
+        async Task<bool> UpdateSelf(SelfUpdate.Found found)
+        {
+            if (found == null) return false;
+            Log(Loc.F("SelfUpdFound", found.Version, Version), LogLevel.Accent);
+            await Ask(Loc.T("SelfUpdTitle"), Loc.F("SelfUpdText", Version, found.Tag.TrimStart('v')), new[] { Loc.T("SelfUpdButton") }, 0);
+            while (true)
+            {
+                ShowLaunch(Loc.T("SelfUpdating"), Loc.F("SelfUpdatingNote", found.Tag.TrimStart('v')));
+                string why = "";
+                var ok = await SelfUpdate.Apply(found, line => why = line);
+                if (ok)
+                {
+                    Log(Loc.F("SelfUpdDone", found.Tag), LogLevel.Good);
+                    Application.Current.Shutdown();
+                    return true;
+                }
+                HideLaunch();
+                Log(Loc.T("SelfUpdFailed") + " " + why, LogLevel.Bad);
+                if (await Ask(Loc.T("SelfUpdFailed"), why, new[] { Loc.T("SelfUpdRetry"), Loc.T("SelfUpdLater") }, 1) != 0) return false;
+            }
         }
 
         async void OnClosing(object sender, CancelEventArgs e)
@@ -257,7 +284,7 @@ namespace VILauncher
             if (offered)
             {
                 UpdateMainText.Text = Loc.T(victory ? "UpdNow" : "UpdInstallShort");
-                UpdateMainTag.Text = victory ? Loc.F("UpdTo", latest.Tag) : "VIctory-NVIDIA " + latest.Tag;
+                UpdateMainTag.Text = victory ? Loc.F("UpdTo", latest.Tag) : "Darner " + latest.Tag;
                 BtnSkip.Visibility = victory ? Visibility.Visible : Visibility.Collapsed;
                 // Install alone (nothing to skip to): a whole pill, Play's own shape.
                 Nav.SetRound(BtnUpdate, victory ? 0 : 1);
@@ -882,8 +909,7 @@ namespace VILauncher
 
         /// <summary>Where the preload marks each pipeline made (VIctory's warm.rs: `warm-done.txt`
         /// beside the shader cache), in the default cache folder.</summary>
-        static string DoneFile => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "victory", "cache", "pipelines", "warm-done.txt");
+        static string DoneFile => Path.Combine(GameSettings.Home, "cache", "pipelines", "warm-done.txt");
 
         /// <summary>The lines in warm-done.txt (0 if it is not there), read while VIctory writes it.</summary>
         static long DoneLines()
@@ -1279,7 +1305,7 @@ namespace VILauncher
             var dlg = new Microsoft.Win32.OpenFileDialog
             {
                 Filter = name + "|" + name + "|*.exe|*.exe",
-                FileName = name,
+                FileName = name.Split(';')[0],
                 CheckFileExists = true,
             };
             try
@@ -1293,7 +1319,7 @@ namespace VILauncher
 
         void BrowseVictory_Click(object sender, RoutedEventArgs e)
         {
-            var p = PickExe(Cfg.VictoryExe, "victory.exe");
+            var p = PickExe(Cfg.VictoryExe, "darner.exe;victory.exe");
             if (p != null) Cfg.VictoryExe = p;
         }
 

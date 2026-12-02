@@ -141,7 +141,8 @@ namespace VILauncher.Core
             {
                 var m = new MenuSetting
                 {
-                    Var = S(i, "var"), Tab = Convert.ToInt32(i["tab"]), Live = B(i, "live"), IsToggle = B(i, "toggle"),
+                    // Darner's DARNER_X is the launcher's VICTORY_X (GameSettings names it back).
+                    Var = GameSettings.Ours(S(i, "var")), Tab = Convert.ToInt32(i["tab"]), Live = B(i, "live"), IsToggle = B(i, "toggle"),
                     Opens = B(i, "opens"), En = S(i, "en"), Ru = S(i, "ru"),
                 };
                 foreach (Dictionary<string, object> v in (object[])i["values"])
@@ -149,7 +150,7 @@ namespace VILauncher.Core
                 if (i.TryGetValue("only", out var o) && o is Dictionary<string, object> only && only.Count == 1)
                 {
                     var kv = only.First();
-                    m.Only = new KeyValuePair<string, string>(kv.Key, Convert.ToString(kv.Value));
+                    m.Only = new KeyValuePair<string, string>(GameSettings.Ours(kv.Key), Convert.ToString(kv.Value));
                 }
                 c.Items.Add(m);
             }
@@ -157,13 +158,31 @@ namespace VILauncher.Core
         }
     }
 
-    /// <summary>%LOCALAPPDATA%\victory\victory-settings.txt: <c>VICTORY_X=value</c> lines that
-    /// <c>victory play</c> applies at every start and the F1 menu writes. Lines the launcher does not
-    /// know are kept as they are.</summary>
+    /// <summary>The game's settings file: <c>X=value</c> lines that <c>play</c> applies at every
+    /// start and the F1 menu writes. Lines the launcher does not know are kept as they are.
+    /// VIctory-NVIDIA was renamed Darner (v2026.12.01.02): its first start moves
+    /// %LOCALAPPDATA%\victory to %LOCALAPPDATA%\darner and copies victory-settings.txt to
+    /// darner-settings.txt once, with its names begun DARNER_ instead of VICTORY_. From then on
+    /// that file is the one read. The launcher keeps the old names inside and writes the file's.</summary>
     public static class GameSettings
     {
-        public static string FilePath => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "victory-settings.txt");
+        static string Local => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        /// <summary>The game has started as Darner on this PC (its folder is there).</summary>
+        public static bool Darner => Directory.Exists(Path.Combine(Local, "darner"));
+
+        /// <summary>The game's own folder: %LOCALAPPDATA%\darner, or \victory before the rename.</summary>
+        public static string Home => Path.Combine(Local, Darner ? "darner" : "victory");
+
+        public static string FilePath => Path.Combine(Home, Darner ? "darner-settings.txt" : "victory-settings.txt");
+
+        /// <summary>A name as the launcher keeps it (VICTORY_X) from the file's (DARNER_X).</summary>
+        public static string Ours(string name) =>
+            name != null && name.StartsWith("DARNER_", StringComparison.Ordinal) ? "VICTORY_" + name.Substring(7) : name;
+
+        /// <summary>A name as the file has it: DARNER_X once the game is Darner.</summary>
+        public static string Theirs(string name) =>
+            Darner && name != null && name.StartsWith("VICTORY_", StringComparison.Ordinal) ? "DARNER_" + name.Substring(8) : name;
 
         public static Dictionary<string, string> Read()
         {
@@ -175,7 +194,7 @@ namespace VILauncher.Core
                 {
                     var eq = line.IndexOf('=');
                     if (eq <= 0 || line.TrimStart().StartsWith("#")) continue;
-                    var k = line.Substring(0, eq).Trim();
+                    var k = Ours(line.Substring(0, eq).Trim());
                     if (k.StartsWith("VICTORY_")) map[k] = line.Substring(eq + 1).Trim();
                 }
             }
@@ -189,18 +208,19 @@ namespace VILauncher.Core
             Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             var lines = File.Exists(FilePath) ? File.ReadAllLines(FilePath).ToList()
                 : new List<string> { "# Saved by the F1 menu; applied over the play settings at every start (an empty value: unset)." };
-            var left = new Dictionary<string, string>(changes);
+            // Matched by the launcher's names, written with the file's.
+            var left = changes.ToDictionary(kv => Ours(kv.Key), kv => kv.Value);
             for (int i = 0; i < lines.Count; i++)
             {
                 var eq = lines[i].IndexOf('=');
                 if (eq <= 0) continue;
-                var k = lines[i].Substring(0, eq).Trim();
+                var k = Ours(lines[i].Substring(0, eq).Trim());
                 if (!left.TryGetValue(k, out var v)) continue;
                 left.Remove(k);
                 if (v == null) { lines.RemoveAt(i); i--; }
-                else lines[i] = k + "=" + v;
+                else lines[i] = Theirs(k) + "=" + v;
             }
-            foreach (var kv in left) if (kv.Value != null) lines.Add(kv.Key + "=" + kv.Value);
+            foreach (var kv in left) if (kv.Value != null) lines.Add(Theirs(kv.Key) + "=" + kv.Value);
             var tmp = FilePath + ".launcher.tmp";
             File.WriteAllText(tmp, string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(false));
             for (int tries = 0; ; tries++)
@@ -220,8 +240,8 @@ namespace VILauncher.Core
 
         public static string Victory()
         {
-            var beside = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "victory.exe");
-            foreach (var p in new[] { beside, @"D:\gta6-ports\victory-nvidia\victory.exe", @"C:\GTA6-Port\victory.exe" })
+            var here = AppDomain.CurrentDomain.BaseDirectory;
+            foreach (var p in new[] { Path.Combine(here, "darner.exe"), Path.Combine(here, "victory.exe"), @"C:\GTA6-Port\darner.exe", @"D:\gta6-ports\victory-nvidia\victory.exe", @"C:\GTA6-Port\victory.exe" })
                 if (File.Exists(p)) return p;
             return "";
         }

@@ -40,10 +40,20 @@ namespace VILauncher
                 }
             }
 
-            // One launcher at a time: a second start brings the first one forward.
+            // One launcher at a time: a second start brings the first one forward. Started by an
+            // update of itself (--updated): the old one is closing, so this one waits for it.
             if (ShotDir == null)
             {
-                single = new Mutex(true, "VI-Launcher.single", out bool first);
+                bool first = false;
+                var updated = Array.IndexOf(e.Args, "--updated") >= 0;
+                for (var waited = 0; ; waited += 250)
+                {
+                    single = new Mutex(true, "VI-Launcher.single", out first);
+                    if (first || !updated || waited >= 15000) break;
+                    single.Dispose();
+                    Thread.Sleep(250);
+                }
+                if (updated) Core.SelfUpdate.CleanUp();
                 if (!first)
                 {
                     BringOtherToFront();

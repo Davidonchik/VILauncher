@@ -331,7 +331,8 @@ namespace VILauncher
                 return;
             }
             var tag = readyTag;
-            try { Updater.Install(readyExe, Cfg.VictoryExe); }
+            // Darner's darner.exe goes beside victory.exe: the launcher runs it from then on.
+            try { Cfg.VictoryExe = Updater.Install(readyExe, Cfg.VictoryExe); }
             catch (Exception e)
             {
                 updError = e.Message;

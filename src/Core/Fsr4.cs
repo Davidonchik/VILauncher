@@ -29,7 +29,7 @@ namespace VILauncher.Core
         /// are there (it prefers that folder then), and always a fidelityfx folder beside victory.exe.</summary>
         static IEnumerable<string> Dirs(string victoryExe)
         {
-            var amd = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "victory", "amd-fidelityfx");
+            var amd = Path.Combine(GameSettings.Home, "amd-fidelityfx");
             if (File.Exists(Path.Combine(amd, "amd_fidelityfx_loader_dx12.dll")) && File.Exists(Path.Combine(amd, "amd_fidelityfx_framegeneration_dx12.dll")))
                 yield return amd;
             var beside = Path.GetDirectoryName(Path.GetFullPath(victoryExe));

@@ -14,9 +14,9 @@
     <Nullable>disable</Nullable>
     <AssemblyName>VI-Launcher</AssemblyName>
     <RootNamespace>VILauncher</RootNamespace>
-    <Version>2.0.1.4</Version>
+    <Version>2.0.1.5</Version>
     <Product>VI-Launcher</Product>
-    <Description>Launcher for GTA VI on VIctory-NVIDIA</Description>
+    <Description>Launcher for GTA VI on Darner</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType>embedded</DebugType>
@@ -49,8 +49,8 @@
     <EmbeddedResource Include="Assets\sfx_toggle.wav" LogicalName="sfx_toggle.wav" />
   </ItemGroup>
 
-  <!-- The game's F1 menu settings, for a victory.exe too old to print them (`menu-items`); and
-       VI-Launcher's interface for VIctory-NVIDIA, applied to each release it builds. -->
+  <!-- The game's F1 menu settings, for a darner.exe too old to print them (`menu-items`); and
+       VI-Launcher's interface for Darner, applied to each release it builds. -->
   <ItemGroup>
     <EmbeddedResource Include="Assets\victory-menu.json" LogicalName="victory-menu.json" />
     <EmbeddedResource Include="..\patches\victory-nvidia\vi-ui.patch" LogicalName="vi-ui.patch" />
