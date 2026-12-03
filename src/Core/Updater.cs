@@ -15,7 +15,7 @@ using System.Web.Script.Serialization;
 
 namespace VILauncher.Core
 {
-    /// <summary>A release of Darner (once VIctory-NVIDIA) in its repository on git.gtahub.st or a mirror there.</summary>
+    /// <summary>A release of Darner (once VIctory-NVIDIA) in its repository on git.gtahub.st.</summary>
     public sealed class Release
     {
         public string Tag;
@@ -50,13 +50,11 @@ namespace VILauncher.Core
         static readonly string[] OldRepos = { "TrustNo1-Coder/Darner", "TrustNo1-Coder/VIctory-NVIDIA", "TrustNo1--Darner" };
 
         /// <summary>Where the releases and the source are asked for, in turn (host, repository):
-        /// the author's repository on git.gtahub.st (2026-12-03: codefloe's history carried on, no
-        /// release in it yet, so it does not answer until one is out); and a mirror of codefloe
-        /// there, with the same tags commit for commit. Both are Forgejo: one API.</summary>
+        /// the author's repository on git.gtahub.st (Forgejo), with its own releases since
+        /// v2026.12.03.01. A codefloe mirror there stood in until then and is no longer asked.</summary>
         static readonly string[][] Sources =
         {
             new[] { "https://git.gtahub.st/", Repo },
-            new[] { "https://git.gtahub.st/", "github/codefloe.com--TrustNo1--Darner" },
         };
 
         /// <summary>The source the last answer came from (<see cref="Latest"/>); the first before one.</summary>
