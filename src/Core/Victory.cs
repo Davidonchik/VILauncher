@@ -331,6 +331,10 @@ namespace VILauncher.Core
             var sets = new List<string>
             {
                 "VICTORY_UI_LANG=" + lang, "VICTORY_WINDOW_TITLE=GTA VI", "VICTORY_WINDOW_ICON=" + icon, "VICTORY_RESTART_EXIT=1",
+                // The launcher prepares the shaders itself (ShaderWarmup, "darner preload"), which
+                // records no finished preload for darner play: from v2026.12.03.01 on, play opened
+                // its own preload window at every start after ours. Off, as before that release.
+                "DARNER_FIRST_START_PRELOAD=0",
             };
             if (!string.IsNullOrEmpty(menuIcon)) sets.Add("VICTORY_MENU_ICON=" + menuIcon);
             if (!motion) sets.Add("VICTORY_MENU_MOTION=0");
@@ -350,6 +354,8 @@ namespace VILauncher.Core
             psi.EnvironmentVariables.Remove("VICTORY_PRELOAD");
             psi.EnvironmentVariables.Remove("VICTORY_CLEAR_SHADERS");
             if (clear) psi.EnvironmentVariables["VICTORY_CLEAR_SHADERS"] = "1";
+            // (Read from the environment too, where the cache has no pipelines yet.)
+            psi.EnvironmentVariables["DARNER_FIRST_START_PRELOAD"] = "0";
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
             p.OutputDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
             p.ErrorDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
