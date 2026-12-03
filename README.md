@@ -1,7 +1,7 @@
 <h1 align="center">VI-Launcher</h1>
 
 <p align="center">
-  A launcher for <a href="https://codefloe.com/TrustNo1/Darner">Darner</a>
+  A launcher for <a href="https://git.gtahub.st/TrustNo1/Darner">Darner</a>
 </p>
 
 <p align="center">

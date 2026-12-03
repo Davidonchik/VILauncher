@@ -15,7 +15,7 @@ using System.Web.Script.Serialization;
 
 namespace VILauncher.Core
 {
-    /// <summary>A release of Darner (once VIctory-NVIDIA) on codefloe.</summary>
+    /// <summary>A release of Darner (once VIctory-NVIDIA) on codefloe or its mirror.</summary>
     public sealed class Release
     {
         public string Tag;
@@ -47,9 +47,24 @@ namespace VILauncher.Core
         /// from v2026.12.01.02. A clone of any of its names and places is the same project
         /// (<see cref="IsClone"/>).</summary>
         public const string Repo = "TrustNo1/Darner";
-        static readonly string[] OldRepos = { "TrustNo1-Coder/Darner", "TrustNo1-Coder/VIctory-NVIDIA" };
-        public const string Host = "https://codefloe.com/";
-        public const string RepoUrl = Host + Repo + ".git";
+        static readonly string[] OldRepos = { "TrustNo1-Coder/Darner", "TrustNo1-Coder/VIctory-NVIDIA", "TrustNo1--Darner" };
+
+        /// <summary>Where the releases and the source are asked for, in turn (host, repository):
+        /// codefloe; the author's new repository on git.gtahub.st (2026-12-03: the same history
+        /// carried on, no release in it yet, so it does not answer until one is out); and a mirror
+        /// of codefloe there, with the same tags commit for commit. All three are Forgejo: one API.</summary>
+        static readonly string[][] Sources =
+        {
+            new[] { "https://codefloe.com/", Repo },
+            new[] { "https://git.gtahub.st/", Repo },
+            new[] { "https://git.gtahub.st/", "github/codefloe.com--TrustNo1--Darner" },
+        };
+
+        /// <summary>The source the last answer came from (<see cref="Latest"/>); the first before one.</summary>
+        static string[] answered = Sources[0];
+        static bool known;
+        public static string Host => answered[0];
+        public static string RepoUrl => answered[0] + answered[1] + ".git";
 
         /// <summary>The program a checkout builds: Darner's (apps\darner) or, before the rename,
         /// VIctory's (apps\victory).</summary>
@@ -81,6 +96,19 @@ namespace VILauncher.Core
         /// <summary>The newest release (not a draft or pre-release), or null offline.</summary>
         public static async Task<Release> Latest()
         {
+            foreach (var source in Sources)
+            {
+                var r = await LatestAt(source).ConfigureAwait(false);
+                if (r == null) continue;
+                answered = source;
+                known = true;
+                return r;
+            }
+            return null;
+        }
+
+        static async Task<Release> LatestAt(string[] source)
+        {
             try
             {
                 ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
@@ -88,8 +116,8 @@ namespace VILauncher.Core
                 {
                     http.DefaultRequestHeaders.UserAgent.ParseAdd("VI-Launcher");
                     http.DefaultRequestHeaders.Accept.ParseAdd("application/json");
-                    // Forgejo's API (codefloe): the same fields as GitHub's for a release.
-                    var json = await http.GetStringAsync(Host + "api/v1/repos/" + Repo + "/releases/latest").ConfigureAwait(false);
+                    // Forgejo's API: the same fields as GitHub's for a release.
+                    var json = await http.GetStringAsync(source[0] + "api/v1/repos/" + source[1] + "/releases/latest").ConfigureAwait(false);
                     var root = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(json);
                     var r = new Release { Tag = Convert.ToString(root["tag_name"]) };
                     if (root.TryGetValue("published_at", out var p) && DateTime.TryParse(Convert.ToString(p), out var when)) r.Published = when;
@@ -188,7 +216,7 @@ namespace VILauncher.Core
             try
             {
                 var config = Path.Combine(dir, ".git", "config");
-                // Its paths on GitHub, on Codeberg and on codefloe.
+                // Its paths on GitHub, on Codeberg, on codefloe and on the mirror.
                 var text = File.Exists(config) ? File.ReadAllText(config) : "";
                 return new[] { Repo }.Concat(OldRepos).Any(r => text.IndexOf(r, StringComparison.OrdinalIgnoreCase) >= 0);
             }
@@ -219,6 +247,8 @@ namespace VILauncher.Core
             var git = Tools.Git();
             var cargo = Tools.Cargo();
             if (git == null || cargo == null) { say("ERR tools"); return null; }
+            // Built before any check had an answer: the source that answers now.
+            if (!known) await Latest();
             if (!IsSource(source))
             {
                 say("STEP clone");
@@ -227,7 +257,7 @@ namespace VILauncher.Core
                 source = OwnSource;
             }
             say("STEP fetch");
-            // A clone made from GitHub or Codeberg fetches from codefloe now. Its origin is pointed there too:
+            // A clone made from GitHub, Codeberg or codefloe fetches from the source that answered. Its origin is pointed there too:
             // a partial clone (ours: --filter=blob:none) gets the files it lacks from its origin,
             // and those are gone.
             if (source == OwnSource) await Run(git, new[] { "-C", source, "remote", "set-url", "origin", RepoUrl }, source, null, say, stop);

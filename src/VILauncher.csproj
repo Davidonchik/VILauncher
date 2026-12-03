@@ -14,7 +14,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>VI-Launcher</AssemblyName>
     <RootNamespace>VILauncher</RootNamespace>
-    <Version>2.0.1.7</Version>
+    <Version>2.0.1.8</Version>
     <Product>VI-Launcher</Product>
     <Description>Launcher for GTA VI on Darner</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
