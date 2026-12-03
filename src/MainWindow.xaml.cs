@@ -909,7 +909,7 @@ namespace VILauncher
 
         /// <summary>Where the preload marks each pipeline made (VIctory's warm.rs: `warm-done.txt`
         /// beside the shader cache), in the default cache folder.</summary>
-        static string DoneFile => Path.Combine(GameSettings.Home, "cache", "pipelines", "warm-done.txt");
+        static string DoneFile => Path.Combine(GameSettings.Cache, "pipelines", "warm-done.txt");
 
         /// <summary>The lines in warm-done.txt (0 if it is not there), read while VIctory writes it.</summary>
         static long DoneLines()

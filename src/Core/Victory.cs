@@ -171,8 +171,38 @@ namespace VILauncher.Core
         /// <summary>The game has started as Darner on this PC (its folder is there).</summary>
         public static bool Darner => Directory.Exists(Path.Combine(Local, "darner"));
 
-        /// <summary>The game's own folder: %LOCALAPPDATA%\darner, or \victory before the rename.</summary>
-        public static string Home => Path.Combine(Local, Darner ? "darner" : "victory");
+        /// <summary>The game's own folder: %LOCALAPPDATA%\darner, or \victory before the rename;
+        /// or the Darner folder picked in F1 (SYSTEM, v2026.12.02.02) or set in Windows.</summary>
+        public static string Home => Darner ? Picked("DARNER_HOME", Path.Combine(Local, "darner"), "MOVE_HOME_FROM") : Path.Combine(Local, "victory");
+
+        /// <summary>The shader cache: the folder picked in F1 or set in Windows, else Home\cache.</summary>
+        public static string Cache => Darner ? Picked("DARNER_CACHE_DIR", Path.Combine(Home, "cache"), "MOVE_CACHE_FROM") : Path.Combine(Home, "cache");
+
+        /// <summary>A folder as Darner's start puts it in use (darner_core::folders): a variable set
+        /// in Windows wins, then %LOCALAPPDATA%\darner\folders.txt, which F1 writes. Until the next
+        /// start has moved the files there, they are still in the folder the pick was made from
+        /// (<paramref name="moveKey"/>), and that is the one the game reads.</summary>
+        static string Picked(string key, string fallback, string moveKey)
+        {
+            var set = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.User)
+                ?? Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Machine);
+            if (!string.IsNullOrWhiteSpace(set)) return set.Trim();
+            var lines = new Dictionary<string, string>(StringComparer.Ordinal);
+            try
+            {
+                var file = Path.Combine(Local, "darner", "folders.txt");
+                if (!File.Exists(file)) return fallback;
+                foreach (var line in File.ReadAllLines(file))
+                {
+                    var eq = line.IndexOf('=');
+                    if (eq <= 0 || line.TrimStart().StartsWith("#")) continue;
+                    lines[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim();
+                }
+            }
+            catch { return fallback; }
+            if (lines.TryGetValue(moveKey, out var from) && from.Length > 0) return from;
+            return lines.TryGetValue(key, out var picked) && picked.Length > 0 ? picked : fallback;
+        }
 
         public static string FilePath => Path.Combine(Home, Darner ? "darner-settings.txt" : "victory-settings.txt");
 

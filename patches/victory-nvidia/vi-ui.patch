@@ -1,5 +1,5 @@
 diff --git a/apps/darner/src/main.rs b/apps/darner/src/main.rs
-index d930e7db..31373557 100644
+index c3c243a9..fb431a47 100644
 --- a/apps/darner/src/main.rs
 +++ b/apps/darner/src/main.rs
 @@ -344,6 +344,30 @@ struct Cli {
@@ -33,7 +33,7 @@ index d930e7db..31373557 100644
      /// Summarise one PE image: headers, sections, imports, TLS, build id.
      Inspect {
          file: PathBuf,
-@@ -833,6 +857,17 @@ fn main() -> Result<()> {
+@@ -843,6 +867,17 @@ fn main() -> Result<()> {
          #[cfg(all(windows, feature = "diagnostics"))]
          Command::Replay(options) => replay::run(options),
          Command::Config => show_config(),
@@ -52,7 +52,7 @@ index d930e7db..31373557 100644
          Command::UpscalerCheck { output, device, present, validate, iterations, validate_framegen, lifecycle, frames, focus_wait, combined } => {
              let size = output
 diff --git a/apps/darner/src/warm.rs b/apps/darner/src/warm.rs
-index 3d3b1e27..e72655e7 100644
+index f818cbfc..fbf3043c 100644
 --- a/apps/darner/src/warm.rs
 +++ b/apps/darner/src/warm.rs
 @@ -236,8 +236,9 @@ pub fn run(jobs: Option<usize>, limit: Option<usize>, again: bool, used: bool, t
@@ -68,10 +68,10 @@ index 3d3b1e27..e72655e7 100644
                                  }
                                  drop(state);
 diff --git a/crates/darner-gpu/src/host.rs b/crates/darner-gpu/src/host.rs
-index 353c1809..4a3bae0c 100644
+index b31e214e..32057bf0 100644
 --- a/crates/darner-gpu/src/host.rs
 +++ b/crates/darner-gpu/src/host.rs
-@@ -8124,6 +8124,17 @@ mod pace;
+@@ -8193,6 +8193,17 @@ mod pace;
  mod panel;
  mod overlay;
  mod specs;
@@ -89,7 +89,7 @@ index 353c1809..4a3bae0c 100644
  pub(crate) mod place;
  mod pacing;
  mod smooth;
-@@ -17957,7 +17968,7 @@ impl Presenter {
+@@ -18028,7 +18039,7 @@ impl Presenter {
          self.pace.shown(Instant::now());
          self.panel.frame(self.meter.line_due());
          self.advisor.frame();
@@ -98,7 +98,7 @@ index 353c1809..4a3bae0c 100644
          self.meter.frame(self.hwnd, code, retry, frame, call_us);
      }
  }
-@@ -18840,6 +18851,8 @@ impl Meter {
+@@ -18911,6 +18922,8 @@ impl Meter {
                  }
              }
          }
@@ -107,7 +107,7 @@ index 353c1809..4a3bae0c 100644
          if self.caption.is_none() {
              // The window's own text, read without a message.
              let mut buffer = vec![0u16; 512];
-@@ -18854,7 +18867,10 @@ impl Meter {
+@@ -18925,7 +18938,10 @@ impl Meter {
              1 => format!(" | Darner {fps:.0} fps {ms:.1} ms/frame {draws:.0} draws/frame"),
              per => format!(" | Darner {fps:.0} fps (frame gen {:.0} fps) {ms:.1} ms/frame {draws:.0} draws/frame", fps * f64::from(per)),
          };
@@ -120,7 +120,7 @@ index 353c1809..4a3bae0c 100644
          // Setting the text waits for the window's thread (a title thread,
          // which may not pump for a while), so a thread of ours does it and
 diff --git a/crates/darner-gpu/src/host/menu.rs b/crates/darner-gpu/src/host/menu.rs
-index 3a8be133..804e5187 100644
+index 699f6bc7..72fa2f29 100644
 --- a/crates/darner-gpu/src/host/menu.rs
 +++ b/crates/darner-gpu/src/host/menu.rs
 @@ -1,34 +1,37 @@
@@ -282,7 +282,7 @@ index 3a8be133..804e5187 100644
  }
  
  /// The setting that turns MFG Unlocker on, and what is said of it while it is picked.
-@@ -155,37 +141,6 @@ const FRAMEGEN: &str = "DARNER_MENU_FRAMEGEN";
+@@ -155,38 +141,6 @@ const FRAMEGEN: &str = "DARNER_MENU_FRAMEGEN";
  const CONSOLE: &str = "DARNER_MENU_CONSOLE";
  const X_RES: &str = "DARNER_MENU_RES";
  const S_RES: &str = "DARNER_MENU_S_RES";
@@ -314,13 +314,14 @@ index 3a8be133..804e5187 100644
 -        v if v == "DARNER_PANEL" || v.starts_with("DARNER_PANEL_") => "stats",
 -        "DARNER_CONTROLS" | "DARNER_MOUSE_CAPTURE" | "DARNER_MNK" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
 -        | "DARNER_IME_ENGLISH" | "DARNER_KEY_STICK_MENU" => "controls",
+-        HOME_ROW | CACHE_ROW => "tools",
 -        _ => "advanced",
 -    }
 -}
  /// The Series S scene sizes and the DLSS mode of each (the picture is 1920x1080). Only DLSS
  /// changes it: the title's own FidelityFX path from 540 stopped it at the start (0xc0000094,
  /// a division by zero in the title, 2026-11-28), so with DLSS off the scene stays at 720.
-@@ -200,8 +155,6 @@ const ABOUT_S_RES: [&str; 3] = [
+@@ -201,8 +155,6 @@ const ABOUT_S_RES: [&str; 3] = [
  /// The note after the first Enter on it: the second one does it.
  const CONFIRM_PRELOAD: &str = "ENTER AGAIN: SAVE, CLOSE THE GAME AND PRELOAD";
  /// The last line of the box: where this build comes from.
@@ -329,7 +330,33 @@ index 3a8be133..804e5187 100644
  
  /// A setting: the variable, its name in the menu, the values it takes
  /// (`""`: not set, the build's own default), and whether a change applies at once.
-@@ -255,23 +208,28 @@ fn adapters() -> &'static [(&'static str, &'static str)] {
+@@ -267,9 +219,23 @@ fn folders_in_use() -> (std::path::PathBuf, std::path::PathBuf) {
+     (home, cache)
+ }
+ 
+-/// A folder as the menu's letters can show it (they have no backslash).
++/// A folder as the menu shows it: as it is (Segoe UI has every letter); [`tr_value`] tells
++/// the free space after it in the menu's language.
+ fn shown_folder(path: &str) -> String {
+-    path.replace('\\', "/").chars().map(|c| if c.is_ascii() { c.to_ascii_uppercase() } else { '?' }).collect()
++    path.to_owned()
++}
++
++/// A folder row's value label (`X:\darner (123 GB FREE)`, or a folder alone) in the menu's
++/// language; none for any other label.
++fn folder_label(label: &str, russian: bool) -> Option<String> {
++    if !label.contains(":\\") {
++        return None;
++    }
++    Some(match label.strip_suffix(" GB FREE)").and_then(|l| l.rsplit_once(" (")) {
++        Some((path, gb)) if russian => format!("{path} (свободно {gb} ГБ)"),
++        Some((path, gb)) => format!("{path} ({gb} GB free)"),
++        None => label.to_owned(),
++    })
+ }
+ 
+ /// The choices of a folder row: the default, then a folder on each fixed drive with its free
+@@ -394,23 +360,28 @@ fn adapters() -> &'static [(&'static str, &'static str)] {
      })
  }
  
@@ -367,7 +394,7 @@ index 3a8be133..804e5187 100644
      X_RES,
      S_RES,
      DLSS,
-@@ -283,37 +241,36 @@ const PRESET_ROWS: &[&str] = &[
+@@ -422,37 +393,36 @@ const PRESET_ROWS: &[&str] = &[
      "DARNER_TEXTURE_QUALITY",
  ];
  
@@ -421,7 +448,7 @@ index 3a8be133..804e5187 100644
      Item { var: "DARNER_ADVISOR", label: "WHAT LIMITS FPS (F2)", values: &[("0", "OFF"), ("1", "ON")], live: true },
      // The launcher's own choices.
      Item { var: "DARNER_MENU_DLSS", label: "DLSS", values: &[("quality", "QUALITY"), ("balanced", "BALANCED"), ("performance", "PERFORMANCE"), ("ultraperformance", "ULTRA PERFORMANCE"), ("dlaa", "DLAA (NATIVE)"), ("off", "OFF")], live: false },
-@@ -330,17 +287,17 @@ const ITEMS: &[Item] = &[
+@@ -469,17 +439,17 @@ const ITEMS: &[Item] = &[
      Item { var: "DARNER_FPS_LINE", label: "FPS AT THE TOP", values: &[("1", "ON"), ("0", "OFF")], live: true },
      Item { var: HUD_SIDE, label: "FPS AND STATS POSITION", values: &[("left", "TOP LEFT"), ("right", "TOP RIGHT")], live: true },
      Item { var: "DARNER_PANEL", label: "STATS PANEL (F3)", values: &[("0", "OFF"), ("1", "ON")], live: true },
@@ -450,7 +477,7 @@ index 3a8be133..804e5187 100644
      Item { var: "DARNER_FULLSCREEN", label: "FULLSCREEN (NO BORDER)", values: UNSET_ON, live: false },
      Item { var: "DARNER_CONTROLS", label: "CONTROLS", values: &[("", "AUTO"), ("keyboard", "KEYBOARD"), ("gamepad", "GAMEPAD"), ("dualsense", "DUALSENSE (NATIVE)")], live: false },
      Item { var: "DARNER_MOUSE_CAPTURE", label: "MOUSE CAPTURE", values: UNSET_ON, live: false },
-@@ -352,6 +309,10 @@ const ITEMS: &[Item] = &[
+@@ -491,6 +461,10 @@ const ITEMS: &[Item] = &[
      Item { var: "DARNER_IME_ENGLISH", label: "ENGLISH KEYBOARD", values: UNSET_ON, live: false },
      // The PC's cards (`adapters`): the list here is only a stand-in.
      Item { var: ADAPTER, label: "GPU", values: &[("", "AUTO")], live: false },
@@ -461,7 +488,7 @@ index 3a8be133..804e5187 100644
      // The layer's switches.
      // AUTO = what NVIDIA's own override recommends per the mode the picture
      // is actually upscaled at (M for performance, L for ultra performance,
-@@ -364,21 +325,18 @@ const ITEMS: &[Item] = &[
+@@ -503,21 +477,18 @@ const ITEMS: &[Item] = &[
      Item { var: "DARNER_PROBE_NEUTRAL", label: "NEUTRAL PROBE LIGHT", values: &[("0.3", "ON"), ("0", "OFF")], live: false },
      Item { var: "DARNER_AMBIENT_SPECULAR", label: "REFLECTION ESTIMATE", values: ON_UNSET, live: false },
      Item { var: "DARNER_AMBIENT_AIR", label: "FOG CAP", values: &[("1", "1"), ("1.5", "1.5"), ("2", "2"), ("", "NONE")], live: false },
@@ -486,7 +513,7 @@ index 3a8be133..804e5187 100644
      Item { var: "DARNER_PAINTED_EVERY", label: "REPAINTED TEXTURES", values: &[("", "OFF"), ("1", "EVERY FRAME"), ("4", "EVERY 4 FRAMES")], live: false },
      Item { var: "DARNER_RELAY", label: "RELAY (SPEED, TRIANGLES)", values: STAGES, live: false },
      Item { var: "DARNER_CARD_STEPS", label: "CARD STEPS", values: STAGES, live: false },
-@@ -401,76 +359,6 @@ const ITEMS: &[Item] = &[
+@@ -543,76 +514,6 @@ const ITEMS: &[Item] = &[
  /// (`every_line_says_what_it_does`).
  fn about_item(var: &str) -> [&'static str; 3] {
      match var {
@@ -527,8 +554,8 @@ index 3a8be133..804e5187 100644
 -        ],
 -        "DARNER_PANEL_GRAPHS" => [
 -            "THE LAST TWO MINUTES AS GRAPHS: FPS, THE GAME CPU USE,",
--            "ITS RAM AND ITS VIDEO MEMORY.",
--            "",
+-            "ITS RAM AND ITS VIDEO MEMORY. BARS: SUBMIT THREAD TIME",
+-            "(LINE AT 30 FPS) AND WHAT FILLS VRAM. POINT AT A PART.",
 -        ],
 -        "DARNER_PANEL_COST" => [
 -            "HOW MANY MICROSECONDS THE PANEL ITSELF TAKES A FRAME.",
@@ -563,7 +590,7 @@ index 3a8be133..804e5187 100644
          "DARNER_ADVISOR" => [
              "A LINE AT THE TOP SAYS WHAT HOLDS THE FRAME RATE BACK",
              "(THE CARD, THE CPU, SHADERS STILL BEING MADE) AND WHAT",
-@@ -551,6 +439,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -693,6 +594,11 @@ fn about_item(var: &str) -> [&'static str; 3] {
              "WASD MOVES THE SELECTION SLOWER. 1 IS FULL SPEED, AS THE",
              "GAME HAS IT. DEFAULT 0.5. ON FOOT KEYS ARE NOT CHANGED.",
          ],
@@ -575,7 +602,7 @@ index 3a8be133..804e5187 100644
          "DARNER_IME_ENGLISH" => [
              "ON: AN ENGLISH KEYBOARD LAYOUT IS USED IN THE GAME",
              "WINDOW, SO ANOTHER LANGUAGE INPUT DOES NOT TAKE THE KEYS.",
-@@ -567,9 +460,9 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -719,9 +625,9 @@ fn about_item(var: &str) -> [&'static str; 3] {
              "SMALLER CARDS.",
          ],
          X_RES => [
@@ -588,7 +615,7 @@ index 3a8be133..804e5187 100644
          ],
          S_RES => ABOUT_S_RES,
          "DARNER_DLSS_PRESET" => [
-@@ -602,6 +495,76 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -754,6 +660,76 @@ fn about_item(var: &str) -> [&'static str; 3] {
              "RAY TRACING CORES WHERE THE CARD HAS THEM, ELSE IN SHADERS.",
              "HARDWARE: THE CORES ALWAYS. OFF: LIGHT ESTIMATE STANDS IN.",
          ],
@@ -654,8 +681,8 @@ index 3a8be133..804e5187 100644
 +        ],
 +        "DARNER_PANEL_GRAPHS" => [
 +            "THE LAST TWO MINUTES AS GRAPHS: FPS, THE GAME CPU USE,",
-+            "ITS RAM AND ITS VIDEO MEMORY.",
-+            "",
++            "ITS RAM AND ITS VIDEO MEMORY. BARS: SUBMIT THREAD TIME",
++            "(LINE AT 30 FPS) AND WHAT FILLS VRAM. POINT AT A PART.",
 +        ],
 +        "DARNER_PANEL_COST" => [
 +            "HOW MANY MICROSECONDS THE PANEL ITSELF TAKES A FRAME.",
@@ -665,7 +692,7 @@ index 3a8be133..804e5187 100644
          "DARNER_WATER_LIGHT" => [
              "ON: THE WATER GETS THE LIGHT OF ITS OWN DEPTH. OFF: THE",
              "WATER IS DARKER AND BLUER, A LITTLE FASTER.",
-@@ -632,11 +595,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -784,11 +760,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
              "NOT WAITED FOR. FEWER STALLS, A BLURRY TEXTURE FOR A",
              "MOMENT.",
          ],
@@ -677,7 +704,7 @@ index 3a8be133..804e5187 100644
          "DARNER_PAINTED_EVERY" => [
              "TEXTURES THE GAME PAINTS AGAIN WITHOUT SAYING SO ARE",
              "LOOKED AT THIS OFTEN. OFTENER SHOWS CHANGES SOONER,",
-@@ -695,11 +653,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
+@@ -847,11 +818,6 @@ fn about_item(var: &str) -> [&'static str; 3] {
          MFG => ABOUT_MFG,
          FORCE_MFG => ABOUT_FORCE_MFG,
          "DARNER_SHADOW_LIFT" => ABOUT_SHADOW_LIFT,
@@ -689,7 +716,7 @@ index 3a8be133..804e5187 100644
          _ => [""; 3],
      }
  }
-@@ -730,31 +683,23 @@ const ABOUT_SAVE_QUIT: [&str; 3] = [
+@@ -882,31 +848,23 @@ const ABOUT_SAVE_QUIT: [&str; 3] = [
      "PROGRESS SINCE YOUR LAST GAME SAVE IS LOST.",
      "",
  ];
@@ -727,7 +754,7 @@ index 3a8be133..804e5187 100644
  const BINDS_OFF: &str = "TURN ON MOUSE AND KEYBOARD AND RESTART FIRST";
  /// A wait for a key ended because another program came in front ([`binds::Heard::Lost`]).
  const BINDS_LOST: &str = "NOT CHANGED: THE GAME WINDOW WAS NOT IN FRONT";
-@@ -887,8 +832,6 @@ fn live(item: &Item) -> bool {
+@@ -1039,8 +997,6 @@ fn live(item: &Item) -> bool {
      item.live || (item.var == "DARNER_MENU_FRAMEGEN" && crate::streamline::framegen_live())
  }
  
@@ -736,7 +763,7 @@ index 3a8be133..804e5187 100644
  /// `DARNER_HUD_SIDE=right` (F1, FPS AND STATS POSITION): the frame-rate line and the stats
  /// panel in the top right corner. They sat top left only, over what the title shows there
  /// (asked for in the v2026.12.01.02 discussion).
-@@ -905,34 +848,17 @@ pub(super) fn hud_x(right: bool, w: u32, width: u32, margin: u32) -> u32 {
+@@ -1057,34 +1013,17 @@ pub(super) fn hud_x(right: bool, w: u32, width: u32, margin: u32) -> u32 {
      if right { room.saturating_sub(margin) } else { margin.min(room) }
  }
  
@@ -774,7 +801,7 @@ index 3a8be133..804e5187 100644
          return Some(0);
      }
      item.values().iter().position(|(v, _)| *v == value)
-@@ -949,32 +875,459 @@ fn shown_value(item: &Item, value: &str) -> String {
+@@ -1101,27 +1040,465 @@ fn shown_value(item: &Item, value: &str) -> String {
      }
  }
  
@@ -803,6 +830,7 @@ index 3a8be133..804e5187 100644
 +        | "DARNER_PANEL_MEMORY" | "DARNER_PANEL_CPU" | "DARNER_PANEL_SPECS" | "DARNER_PANEL_GRAPHS" | "DARNER_PANEL_COST" => 1,
 +        "DARNER_CONTROLS" | "DARNER_MNK" | "DARNER_MOUSE_CAPTURE" | BINDS | "DARNER_VEHICLE_AUTO_CENTER"
 +        | "DARNER_IME_ENGLISH" | "DARNER_KEY_STICK_MENU" => 2,
++        HOME_ROW | CACHE_ROW => SYSTEM_TAB,
 +        _ => 4,
 +    }
  }
@@ -834,11 +862,6 @@ index 3a8be133..804e5187 100644
  }
  
 -/// Queue a controller action from GameInput's pad sampler. When the pad loses
--/// focus or disconnects, cancel its unconsumed actions. Keyboard events retain
--/// their original order in both cases.
--pub fn settings_pad_key(key: Option<u16>) {
--    let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
--    match key {
 +/// Words that stay in capitals when the menu's capitals become a sentence.
 +const KEEP_CAPS: &[&str] = &[
 +    "DLSS", "DLAA", "FPS", "FSR", "MFG", "RTX", "GPU", "CPU", "PC", "PCS", "VRAM", "RAM", "NVIDIA", "AMD", "ZIP", "F1",
@@ -881,6 +904,9 @@ index 3a8be133..804e5187 100644
 +
 +/// A value's label: [`tr`], with "1920X1080" as "1920×1080".
 +fn tr_value(label: &str) -> String {
++    if let Some(folder) = folder_label(label, russian()) {
++        return folder;
++    }
 +    let t: Vec<char> = tr(label).chars().collect();
 +    (0..t.len())
 +        .map(|i| {
@@ -988,7 +1014,9 @@ index 3a8be133..804e5187 100644
 +        "THE RAM THE GAME USES, AND THE VIDEO MEMORY IT USES" => "Сколько RAM занимает игра и сколько видеопамяти из выделенной Windows, плюс общая память.",
 +        "HOW BUSY THE CPU IS: THE GAME AND THE WHOLE PC." => "Загрузка процессора: игрой и всем ПК. Свободная RAM и сколько ещё можно выделить (RAM + файл подкачки).",
 +        "THE CPU AND ITS CLOCK NOW, THE RAM AND ITS SPEED," => "Процессор и его текущая частота, RAM и её скорость, видеокарта и её видеопамять.",
-+        "THE LAST TWO MINUTES AS GRAPHS: FPS, THE GAME CPU USE," => "Графики за последние две минуты: FPS, загрузка процессора игрой, её RAM и видеопамять.",
++        "WHERE SETTINGS, SAVES, LOGS AND DOWNLOADS ARE KEPT. THE" => "Где хранятся настройки, сохранения, логи и загрузки. Следующий запуск перенесёт их туда вместе с кэшем шейдеров. DARNER_HOME, заданная в Windows, важнее этого выбора.",
++        "WHERE TRANSLATED SHADERS AND PIPELINES ARE KEPT (SEVERAL" => "Где хранятся переведённые шейдеры и конвейеры (несколько ГБ). Следующий запуск перенесёт кэш туда. DARNER_CACHE_DIR, заданная в Windows, важнее этого выбора.",
++        "THE LAST TWO MINUTES AS GRAPHS: FPS, THE GAME CPU USE," => "Графики за последние две минуты: FPS, загрузка процессора игрой, её RAM и видеопамять. Полосы под ними: время потока отправки (черта на 30 FPS) и чем занята видеопамять. Наведите на часть, чтобы прочитать.",
 +        "HOW MANY MICROSECONDS THE PANEL ITSELF TAKES A FRAME." => "Сколько микросекунд за кадр отнимает сама панель. Для тестов, по умолчанию выключено.",
 +        "ON: THE WATER GETS THE LIGHT OF ITS OWN DEPTH. OFF: THE" => "Вкл: вода освещается с учётом своей глубины. Выкл: вода темнее и синее, чуть быстрее.",
 +        "LEFT OUT: TWO STEPS OF THE GAME ARE SKIPPED, THE FACE" => "«Отключено»: два шага игры пропускаются — сдвиг лиц и марево. Быстрее, и на некоторых картах они ломали картинку. «Включено»: игра делает оба.",
@@ -1036,6 +1064,10 @@ index 3a8be133..804e5187 100644
 +        "FRAME RATE CAP" => "Ограничение FPS",
 +        "FPS AT THE TOP" => "Счётчик FPS",
 +        "FPS AND STATS POSITION" => "Место счётчика и панели",
++        "DARNER FOLDER" => "Папка Darner",
++        "SHADER CACHE FOLDER" => "Папка кэша шейдеров",
++        "DEFAULT (APPDATA ON C:)" => "По умолчанию (AppData на C:)",
++        "IN THE DARNER FOLDER" => "В папке Darner",
 +        "TOP LEFT" => "Слева сверху",
 +        "TOP RIGHT" => "Справа сверху",
 +        "STATS PANEL (F3)" => "Панель статистики (F3)",
@@ -1194,6 +1226,7 @@ index 3a8be133..804e5187 100644
 +        "SAVED. ON NOW" => "Сохранено. Уже действует",
 +        "NO FOLDER FOR THE SETTINGS FILE" => "Нет папки для файла настроек",
 +        "COULD NOT SAVE THE SETTINGS FILE" => "Не удалось сохранить файл настроек",
++        "COULD NOT SAVE THE FOLDERS" => "Не удалось сохранить папки",
 +        "SAVED. START THE LAUNCHER AGAIN YOURSELF" => "Сохранено. Запустите игру заново вручную",
 +        "SAVED, BUT THE RESTART FAILED" => "Сохранено, но перезапуск не удался",
 +        "RESTART REQUIRED TO ENABLE FRAME GENERATION" => "Чтобы включить генерацию кадров, нужен перезапуск",
@@ -1246,27 +1279,37 @@ index 3a8be133..804e5187 100644
 +}
 +
 +/// Queue a controller action from GameInput's pad sampler. When the pad loses
-+/// focus or disconnects, cancel its unconsumed actions. Keyboard events retain
-+/// their original order in both cases.
-+pub fn settings_pad_key(key: Option<u16>) {
-+    let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
-+    match key {
-         Some(vk) => {
-             if vk == VK_F1 {
-                 PAD_TOGGLES.fetch_add(1, Ordering::Relaxed);
-@@ -996,556 +1349,317 @@ pub fn settings_pad_key(key: Option<u16>) {
- fn focused() -> bool {
-     let mut process = 0;
-     // SAFETY: plain queries; room for the answer.
--    unsafe {
+ /// focus or disconnects, cancel its unconsumed actions. Keyboard events retain
+ /// their original order in both cases.
+ pub fn settings_pad_key(key: Option<u16>) {
+@@ -1145,555 +1522,143 @@ pub fn settings_pad_key(key: Option<u16>) {
+     }
+ }
+ 
+-fn focused() -> bool {
+-    let mut process = 0;
+-    // SAFETY: plain queries; room for the answer.
++/// The mouse in one of our windows in front, in coordinates of a swap chain of
++/// `(width, height)`; none outside it or with another window in front (the F3 panel's bars).
++pub(super) fn cursor_on((width, height): (u32, u32)) -> Option<(u32, u32)> {
++    if width == 0 || height == 0 || !focused() {
++        return None;
++    }
++    let (mut p, mut r) = (POINT::default(), RECT::default());
++    // SAFETY: plain window and cursor queries against our own window in front.
+     unsafe {
 -        let hwnd = GetForegroundWindow();
 -        if hwnd.0.is_null() {
 -            return false;
 -        }
 -        GetWindowThreadProcessId(hwnd, Some(&mut process));
--    }
-+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
-     process == std::process::id()
++        let hwnd = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
++        GetCursorPos(&mut p).ok()?;
++        ScreenToClient(hwnd, &mut p).as_bool().then_some(())?;
++        GetClientRect(hwnd, &mut r).ok()?;
+     }
+-    process == std::process::id()
++    client_to_backbuffer(p.x, p.y, r.right - r.left, r.bottom - r.top, width, height)
  }
  
 -/// How long an arrow key is held before it repeats, and how often it repeats from then on.
@@ -1278,10 +1321,21 @@ index 3a8be133..804e5187 100644
 -fn presses_due(held: Duration, repeats: bool) -> u32 {
 -    if !repeats || held < REPEAT_DELAY {
 -        return 1;
--    }
++/// Client-area coordinates `(cx, cy)` inside `(client_w, client_h)` as swap-chain coordinates
++/// inside `(width, height)`.
++fn client_to_backbuffer(cx: i32, cy: i32, client_w: i32, client_h: i32, width: u32, height: u32) -> Option<(u32, u32)> {
++    if client_w <= 0 || client_h <= 0 || width == 0 || height == 0 {
++        return None;
+     }
 -    2 + ((held - REPEAT_DELAY).as_millis() / REPEAT_EVERY.as_millis()) as u32
--}
--
++    if cx < 0 || cy < 0 || cx >= client_w || cy >= client_h {
++        return None;
++    }
++    let bx = ((cx as u64 * u64::from(width)) / client_w as u64) as u32;
++    let by = ((cy as u64 * u64::from(height)) / client_h as u64) as u32;
++    Some((bx.min(width - 1), by.min(height - 1)))
+ }
+ 
 -/// Whether a watched key makes a press at this look. `held`: since when it is down and the
 -/// presses it has made (none while it is up); `down`: whether it is held `now`; `repeats`:
 -/// whether it may repeat now (an arrow, the menu open). A look that comes late makes one
@@ -1309,8 +1363,13 @@ index 3a8be133..804e5187 100644
 -            press
 -        }
 -    }
--}
--
++fn focused() -> bool {
++    let mut process = 0;
++    // SAFETY: plain queries; room for the answer.
++    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
++    process == std::process::id()
+ }
+ 
 -/// Keys and mouse buttons pressed, gathered on a thread of their own every 10 ms: a frame
 -/// lasts 50 ms and more, and a short press or click would fall between two frames. An arrow
 -/// held while the menu is open repeats ([`key_press`]).
@@ -1458,12 +1517,7 @@ index 3a8be133..804e5187 100644
 -    fn band(&self, slot: usize) -> (u32, u32) {
 -        let top = self.rows_y + slot as u32 * self.row_h;
 -        (top, top + self.row_h)
-+/// The frames rendered a second and, while frame generation shows more, those shown: the line
-+/// at the top while the menu is closed (`DARNER_FPS_LINE=0`: not shown).
-+fn fps_numbers() -> Option<(f64, Option<f64>)> {
-+    if !fps_line_on().load(Ordering::Relaxed) {
-+        return None;
-     }
+-    }
 -
 -    /// The slot whose band holds the point `(x, y)` of the box.
 -    fn slot_at(&self, (x, y): (u32, u32)) -> Option<usize> {
@@ -1472,26 +1526,15 @@ index 3a8be133..804e5187 100644
 -        }
 -        let slot = (y.checked_sub(self.rows_y)? / self.row_h) as usize;
 -        (slot < ROWS).then_some(slot)
-+    // The stats panel has that corner (F3), and says the same.
-+    if super::panel::shown().load(Ordering::Relaxed) {
-+        return None;
-     }
+-    }
 -
 -    /// Where the box lies in a picture of `width` x `height`: in the middle, as much of it
 -    /// as the picture holds. Its left, its top, and the size shown.
 -    fn placed(&self, (width, height): (u32, u32)) -> (u32, u32, u32, u32) {
 -        let (w, h) = (self.width.min(width), self.height.min(height));
 -        ((width - w) / 2, (height - h) / 2, w, h)
-+    let fps = f64::from(super::METER_FPS_TENTHS.load(Ordering::Relaxed)) / 10.0;
-+    if fps <= 0.0 {
-+        return None;
-     }
-+    Some(match crate::streamline::shown_per_frame() {
-+        1 => (fps, None),
-+        per => (fps, Some(fps * f64::from(per))),
-+    })
-+}
- 
+-    }
+-
 -    /// The frame-rate line's box in the corner while the menu is closed: its room for the
 -    /// text (the box is as wide as the text needs, this at the most), its height, and its
 -    /// margin from the picture's edges.
@@ -1499,36 +1542,8 @@ index 3a8be133..804e5187 100644
 -        let lp = layout_scale(self.pct);
 -        (s(340, lp).min(self.width), s(30, lp), s(10, lp))
 -    }
-+/// That line, painted: a dark pill as wide as its text, at the left of a `width` x `height`
-+/// canvas, or at its right (`right`).
-+fn fps_pill(s: f32, (width, height): (u32, u32), fps: f64, shown: Option<f64>, right: bool) -> Canvas {
-+    let mut c = Canvas::new(width, height);
-+    let h = height as f32;
-+    let strong = Font::bold(15.0 * s);
-+    let light = Font::semibold(13.0 * s);
-+    let number = format!("{fps:.0}");
-+    let shown_text = shown.map(|v| format!("FG {v:.0}"));
-+    let (nw, _) = skin::measure(&number, strong);
-+    let (uw, _) = skin::measure("FPS", light);
-+    let (gw, _) = shown_text.as_deref().map_or((0.0, 0.0), |t| skin::measure(t, light));
-+    let inner = 14.0 * s + nw + 5.0 * s + uw + if shown.is_some() { 14.0 * s + gw } else { 0.0 };
-+    let w = (inner + 26.0 * s).min(width as f32);
-+    let left = if right { width as f32 - w } else { 0.0 };
-+    c.round_rect(left, 0.0, w, h, h / 2.0, Fill::Solid(Rgba::hex(0x0E0F18, 1.0)));
-+    c.round_stroke(left, 0.0, w, h, h / 2.0, s.max(1.0), Fill::Solid(Rgba(1.0, 1.0, 1.0, 0.10)));
-+    let dot = if fps >= 30.0 { colour::good() } else if fps >= 15.0 { colour::warn() } else { colour::pink() };
-+    c.circle(left + 13.0 * s, h / 2.0, 3.5 * s, Fill::Solid(dot));
-+    let (_, sh) = skin::measure(&number, strong);
-+    let mut x = left + 24.0 * s;
-+    x += c.text(x, (h - sh) / 2.0, &number, strong, colour::white()) + 5.0 * s;
-+    let (_, lh) = skin::measure("FPS", light);
-+    x += c.text(x, (h - lh) / 2.0 + 0.5 * s, "FPS", light, colour::dim());
-+    if let Some(t) = shown_text {
-+        c.text(x + 12.0 * s, (h - lh) / 2.0 + 0.5 * s, &t, light, colour::faint());
-+    }
-+    c
- }
- 
+-}
+-
 -/// Maps client-area coordinates `(cx, cy)` inside `(client_w, client_h)` to swap-chain
 -/// coordinates `(bx, by)` inside `(width, height)`.
 -fn client_to_backbuffer(cx: i32, cy: i32, client_w: i32, client_h: i32, width: u32, height: u32) -> Option<(u32, u32)> {
@@ -1541,30 +1556,48 @@ index 3a8be133..804e5187 100644
 -    let bx = ((cx as u64 * u64::from(width)) / client_w as u64) as u32;
 -    let by = ((cy as u64 * u64::from(height)) / client_h as u64) as u32;
 -    Some((bx.min(width - 1), by.min(height - 1)))
-+/// Where the focus is: the tabs, the list, or the buttons at the bottom.
-+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+enum Zone {
-+    Tabs,
-+    List,
-+    Buttons,
- }
- 
+-}
+-
+-/// The mouse in one of our windows in front, in coordinates of a swap chain of
+-/// `(width, height)`; none outside it or with another window in front.
+-pub(super) fn cursor_on((width, height): (u32, u32)) -> Option<(u32, u32)> {
+-    if width == 0 || height == 0 {
++/// The frames rendered a second and, while frame generation shows more, those shown: the line
++/// at the top while the menu is closed (`DARNER_FPS_LINE=0`: not shown).
++fn fps_numbers() -> Option<(f64, Option<f64>)> {
++    if !fps_line_on().load(Ordering::Relaxed) {
+         return None;
+     }
+-    // SAFETY: plain window and cursor queries against the foreground window.
+-    unsafe {
+-        let hwnd = GetForegroundWindow();
+-        if hwnd.0.is_null() {
+-            return None;
+-        }
+-        let mut process = 0;
+-        GetWindowThreadProcessId(hwnd, Some(&mut process));
+-        if process != std::process::id() {
+-            return None;
+-        }
+-        let mut pt = POINT::default();
+-        if GetCursorPos(&mut pt).is_err() || !ScreenToClient(hwnd, &mut pt).as_bool() {
+-            return None;
+-        }
+-        let mut rect = RECT::default();
+-        if GetClientRect(hwnd, &mut rect).is_err() {
+-            return None;
+-        }
+-        client_to_backbuffer(pt.x, pt.y, rect.right - rect.left, rect.bottom - rect.top, width, height)
+-    }
+-}
+-
 -/// A row under the mouse: which one, and how far from the box's left edge the mouse is.
-+/// What a part of the card does when pointed at or clicked.
- #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 -struct BoxHit {
 -    row: usize,
 -    x: u32,
-+enum Hit {
-+    Tab(usize),
-+    /// A line of the list: a setting or action (the settings), else the line's place.
-+    Row(usize),
-+    /// The arrows of a setting's value.
-+    Step(usize, isize),
-+    Button(usize),
-+    Back,
- }
- 
+-}
+-
 -/// Maps swap-chain coordinates `(bx, by)` to the row shown there: `visible_rows` are the rows
 -/// in the slots from `first_slot` on, in the box `layout` lays out in the middle of the
 -/// picture.
@@ -1576,84 +1609,27 @@ index 3a8be133..804e5187 100644
 -    visible_rows: &[usize],
 -) -> Option<BoxHit> {
 -    if width == 0 || height == 0 {
--        return None;
--    }
++    // The stats panel has that corner (F3), and says the same.
++    if super::panel::shown().load(Ordering::Relaxed) {
+         return None;
+     }
 -    let (box_x, box_y, w, h) = layout.placed((width, height));
 -    if bx < box_x || bx >= box_x + w || by < box_y || by >= box_y + h {
--        return None;
--    }
++    let fps = f64::from(super::METER_FPS_TENTHS.load(Ordering::Relaxed)) / 10.0;
++    if fps <= 0.0 {
+         return None;
+     }
 -    let at = (bx - box_x, by - box_y);
 -    let slot = layout.slot_at(at)?;
 -    let &row = visible_rows.get(slot.checked_sub(first_slot)?)?;
 -    Some(BoxHit { row, x: at.0 })
-+/// A box in the card's pixels.
-+type Area = (f32, f32, f32, f32);
-+
-+/// The menu of a presenter.
-+pub(super) struct Menu {
-+    /// The values chosen, by item (as at start until changed).
-+    values: Vec<String>,
-+    /// The values at start, then at the last save: [`Menu::save`] writes what differs.
-+    started: Vec<String>,
-+    /// The values at start, never changed: one the list lacks stays in [`Menu::change`]'s cycle.
-+    launched: Vec<String>,
-+    /// The tab shown.
-+    tab: usize,
-+    /// The line picked: an item, or an action after them.
-+    at: usize,
-+    zone: Zone,
-+    /// The button picked at the bottom.
-+    button: usize,
-+    /// The first line of the list shown, and how many lines fit.
-+    first: usize,
-+    fits: usize,
-+    note: String,
-+    changed: bool,
-+    /// The saves in `Saves` that can be imported (read when the menu opens), and the line
-+    /// picked in their list (`imports.len()`: the line back), shown while `picking`.
-+    imports: Vec<String>,
-+    import_at: usize,
-+    picking: bool,
-+    /// The key bindings list, while it is shown.
-+    binds: Option<binds::Binds>,
-+    /// The card and the frame-rate line, on the card's memory.
-+    card: Option<Sprite>,
-+    pill: Option<Sprite>,
-+    /// What the line holds: frames rendered and shown a second.
-+    pill_shows: Option<(u32, Option<u32>, bool)>,
-+    failed: bool,
-+    /// The card's place on the picture, and the picture's size, as the last draw had them.
-+    place: (u32, u32),
-+    output: (u32, u32),
-+    /// What each part of the card does, as last painted (in the card's pixels).
-+    hits: Vec<(Area, Hit)>,
-+    hover: Option<Hit>,
-+    /// The preset shown on the PRESETS row but not applied yet: left and right only pick one,
-+    /// Enter applies it (a stray press must not change resolution and ray tracing).
-+    preset_pick: Option<String>,
-+    /// The pointer's last place on the card, to see it move.
-+    pointer: Option<(f32, f32)>,
-+    /// What moves, and whether the last frame painted for it (painted once more after).
-+    motion: Motion,
-+    was_moving: bool,
-+    /// The card's unchanging parts (background, edge, icon, the line under the title), painted
-+    /// once for its size; and the canvas painted into, kept from paint to paint.
-+    base: Option<Canvas>,
-+    spare: Option<Canvas>,
- }
- 
+-}
+-
 -/// Direction (`-1` or `+1`) for a click `x` pixels from the box's left edge on a setting's row.
 -fn setting_step(layout: &Layout, x: u32) -> isize {
 -    if x < layout.step_x { -1 } else { 1 }
-+/// The card's parts, `s` being the picture's height over 1080.
-+struct Layout {
-+    pad: f32,
-+    list_top: f32,
-+    row: f32,
-+    list_bottom: f32,
-+    footer: f32,
- }
- 
+-}
+-
 -/// A row of the list as it is drawn.
 -#[derive(Clone, Debug, PartialEq)]
 -enum Row {
@@ -1664,12 +1640,8 @@ index 3a8be133..804e5187 100644
 -    Bind { label: &'static str, value: String },
 -    /// A line that does something when picked (an action, a save to import, the way back).
 -    Line { text: String, colour: Rgb, strong: bool },
-+fn layout(s: f32, height: f32) -> Layout {
-+    let footer = height - 80.0 * s;
-+    let list_bottom = footer - 108.0 * s;
-+    Layout { pad: 28.0 * s, list_top: 152.0 * s, row: 54.0 * s, list_bottom, footer }
- }
- 
+-}
+-
 -/// What the box shows, top to bottom. The picture is drawn from it, and the tests read it
 -/// as lines of text.
 -#[derive(Clone, Debug, PartialEq)]
@@ -1686,24 +1658,14 @@ index 3a8be133..804e5187 100644
 -    about: [&'static str; 3],
 -    about_colour: Rgb,
 -    note: String,
-+/// A value easing to another over a few frames.
-+#[derive(Clone, Copy, Debug)]
-+struct Tween {
-+    from: f32,
-+    to: f32,
-+    since: Option<Instant>,
-+    ms: f32,
- }
- 
+-}
+-
 -impl View {
 -    /// The slot of the first row: after the lead, if there is one.
 -    fn first_slot(&self) -> usize {
 -        usize::from(self.lead.is_some())
-+impl Tween {
-+    const fn at(v: f32) -> Tween {
-+        Tween { from: v, to: v, since: None, ms: 1.0 }
-     }
- 
+-    }
+-
 -    /// The box as lines of text: a title, a help line, a blank, the rows (the one picked
 -    /// after `>`), a blank, what the row picked does, a note and the link.
 -    #[cfg(test)]
@@ -1729,21 +1691,15 @@ index 3a8be133..804e5187 100644
 -        out.push(self.note.clone());
 -        out.push(REPO.to_owned());
 -        out
-+    fn progress(&self, now: Instant) -> f32 {
-+        self.since.map_or(1.0, |since| (now.saturating_duration_since(since).as_secs_f32() * 1000.0 / self.ms).min(1.0))
-     }
+-    }
 -}
- 
+-
 -/// The colour a setting's value is shown in: what is on, what is off, the picture's choices,
 -/// and the rest.
 -fn value_colour(var: &str, shown: &str) -> Rgb {
 -    if var == PAGE {
 -        return theme::PINK;
-+    /// Where it is at `now`: quick at first, settling at the end (a cubic ease-out).
-+    fn value(&self, now: Instant) -> f32 {
-+        let p = self.progress(now);
-+        self.from + (self.to - self.from) * (1.0 - (1.0 - p).powi(3))
-     }
+-    }
 -    match shown {
 -        "ON" | "SHOWN" | "2X" | "3X" | "4X" | "5X" | "6X (MOST)" => theme::MINT,
 -        "OFF" | "HIDDEN" | "NONE" | "0% (OFF)" | "OFF (SOLID)" | "0 OFF" | "1 (OFF)" | "NOT SET" => theme::MUTED,
@@ -1751,7 +1707,7 @@ index 3a8be133..804e5187 100644
 -        _ => theme::TEXT,
 -    }
 -}
- 
+-
 -/// The colour of an action's line, picked or not.
 -fn action_colour(action: usize, picked: bool) -> Rgb {
 -    match action {
@@ -1760,10 +1716,12 @@ index 3a8be133..804e5187 100644
 -        CLEAR | RESET => theme::AMBER,
 -        _ if picked => theme::TEXT,
 -        _ => theme::LABEL,
-+    fn moving(&self, now: Instant) -> bool {
-+        self.progress(now) < 1.0
-     }
--}
+-    }
++    Some(match crate::streamline::shown_per_frame() {
++        1 => (fps, None),
++        per => (fps, Some(fps * f64::from(per))),
++    })
+ }
  
 -/// The box's picture: `view` drawn by `layout`.
 -fn render(view: &View, layout: &Layout) -> Option<Canvas> {
@@ -1826,13 +1784,8 @@ index 3a8be133..804e5187 100644
 -                let text = c.fitted(text, face, right - l.label_x as i32);
 -                c.text(l.label_x as i32, y, text, face, *colour, shade);
 -            }
-+    /// On to `to` from where it is now, over `ms` milliseconds (at once with motion off).
-+    fn go(&mut self, to: f32, ms: f32, now: Instant) {
-+        if (to - self.to).abs() < 0.01 {
-+            return;
-         }
-+        *self = if motion_on() { Tween { from: self.value(now), to, since: Some(now), ms } } else { Tween::at(to) };
-     }
+-        }
+-    }
 -
 -    c.fill_rect(l.pad, l.footer_y, l.width - l.pad, l.footer_y + line, theme::DIVIDER);
 -    let foot = Face::mono(l.foot_px, false);
@@ -1843,6 +1796,34 @@ index 3a8be133..804e5187 100644
 -    c.text(left, l.note_y as i32, note, foot, theme::AMBER, shade);
 -    c.text(left, l.repo_y as i32, REPO, foot, theme::MUTED, shade);
 -    Some(c)
++/// That line, painted: a dark pill as wide as its text, at the left of a `width` x `height`
++/// canvas, or at its right (`right`).
++fn fps_pill(s: f32, (width, height): (u32, u32), fps: f64, shown: Option<f64>, right: bool) -> Canvas {
++    let mut c = Canvas::new(width, height);
++    let h = height as f32;
++    let strong = Font::bold(15.0 * s);
++    let light = Font::semibold(13.0 * s);
++    let number = format!("{fps:.0}");
++    let shown_text = shown.map(|v| format!("FG {v:.0}"));
++    let (nw, _) = skin::measure(&number, strong);
++    let (uw, _) = skin::measure("FPS", light);
++    let (gw, _) = shown_text.as_deref().map_or((0.0, 0.0), |t| skin::measure(t, light));
++    let inner = 14.0 * s + nw + 5.0 * s + uw + if shown.is_some() { 14.0 * s + gw } else { 0.0 };
++    let w = (inner + 26.0 * s).min(width as f32);
++    let left = if right { width as f32 - w } else { 0.0 };
++    c.round_rect(left, 0.0, w, h, h / 2.0, Fill::Solid(Rgba::hex(0x0E0F18, 1.0)));
++    c.round_stroke(left, 0.0, w, h, h / 2.0, s.max(1.0), Fill::Solid(Rgba(1.0, 1.0, 1.0, 0.10)));
++    let dot = if fps >= 30.0 { colour::good() } else if fps >= 15.0 { colour::warn() } else { colour::pink() };
++    c.circle(left + 13.0 * s, h / 2.0, 3.5 * s, Fill::Solid(dot));
++    let (_, sh) = skin::measure(&number, strong);
++    let mut x = left + 24.0 * s;
++    x += c.text(x, (h - sh) / 2.0, &number, strong, colour::white()) + 5.0 * s;
++    let (_, lh) = skin::measure("FPS", light);
++    x += c.text(x, (h - lh) / 2.0 + 0.5 * s, "FPS", light, colour::dim());
++    if let Some(t) = shown_text {
++        c.text(x + 12.0 * s, (h - lh) / 2.0 + 0.5 * s, &t, light, colour::faint());
++    }
++    c
  }
  
 -/// The frame-rate line's picture, shown in the corner while the menu is closed: a small box
@@ -1864,10 +1845,12 @@ index 3a8be133..804e5187 100644
 -    let text = c.fitted(text, face, (width - 2 * pad) as i32);
 -    c.text(pad as i32, (bar + s(5, lp)) as i32, text, face, theme::CYAN, shadow(layout.pct));
 -    Some((c, (width, height)))
-+/// `DARNER_MENU_MOTION=0`: the menu without motion (VI-Launcher's Animations off).
-+fn motion_on() -> bool {
-+    static ON: OnceLock<bool> = OnceLock::new();
-+    *ON.get_or_init(|| std::env::var_os("DARNER_MENU_MOTION").is_none_or(|v| v != "0"))
++/// Where the focus is: the tabs, the list, or the buttons at the bottom.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Zone {
++    Tabs,
++    List,
++    Buttons,
  }
  
 -struct Buffers {
@@ -1887,30 +1870,16 @@ index 3a8be133..804e5187 100644
 -    /// The size of the picture written last, from the buffers' upper left corner (the whole
 -    /// box, or the frame-rate line's); none before the first.
 -    drawn: Option<(u32, u32)>,
-+/// How long each motion takes, in milliseconds.
-+const SLIDE_IN: f32 = 280.0;
-+const SLIDE_OUT: f32 = 180.0;
-+const RING: f32 = 140.0;
-+const PILL: f32 = 220.0;
-+const LIST: f32 = 240.0;
-+const KNOB: f32 = 160.0;
-+
-+/// What moves, as on a console: the card sliding in from the right and out again, the focus
-+/// gliding from line to line, the tab's pill to the tab picked, a new tab's list coming in
-+/// from the side it was picked on, a switch's knob going over.
-+struct Motion {
-+    /// 0: in place; 1: past the picture's right edge.
-+    slide: Tween,
-+    /// The focus's top in the list, in the card's pixels (none while it is elsewhere).
-+    ring: Option<Tween>,
-+    /// The picked tab's pill: its left edge and its width.
-+    pill: Option<(Tween, Tween)>,
-+    /// 1 right after a change of tab, easing to 0: how far off and how veiled the list is;
-+    /// `side`: +1 coming from the right, -1 from the left.
-+    list: Tween,
-+    side: f32,
-+    /// A switch going over: its row, and 0 (off) to 1 (on).
-+    knob: Option<(usize, Tween)>,
++/// What a part of the card does when pointed at or clicked.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Hit {
++    Tab(usize),
++    /// A line of the list: a setting or action (the settings), else the line's place.
++    Row(usize),
++    /// The arrows of a setting's value.
++    Step(usize, isize),
++    Button(usize),
++    Back,
  }
  
 -// SAFETY: free-threaded resources, and memory only written under the presenter's lock.
@@ -1944,16 +1913,275 @@ index 3a8be133..804e5187 100644
 -        let card = card?;
 -        crate::cardledger::made(&host.device, &card, crate::cardledger::Kind::OtherLocal);
 -        Some(Buffers { format, pct, width, height, pitch, uploads, card, turn: 0, fresh: false, used: false, drawn: None })
-+impl Motion {
-+    fn new() -> Motion {
-+        Motion { slide: Tween::at(1.0), ring: None, pill: None, list: Tween::at(0.0), side: 1.0, knob: None }
-     }
- 
+-    }
+-
 -    /// Writes the picture `canvas`, as wide as the buffers and no higher, of which `drawn`
 -    /// is shown.
 -    fn write(&mut self, canvas: &Canvas, drawn: (u32, u32)) {
 -        if canvas.width != self.width || canvas.height > self.height {
 -            return;
+-        }
+-        let Some(picture) = canvas.pack(self.format, self.pitch as usize) else { return };
+-        self.drawn = Some((drawn.0.min(canvas.width), drawn.1.min(canvas.height)));
+-        self.turn = (self.turn + 1) % UPLOADS;
+-        // SAFETY: a mapped upload buffer of the picture's size or more, which the card read frames ago.
+-        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
+-        self.fresh = true;
+-    }
+-}
++/// A box in the card's pixels.
++type Area = (f32, f32, f32, f32);
+ 
+ /// The menu of a presenter.
+ pub(super) struct Menu {
+@@ -1703,16 +1668,18 @@ pub(super) struct Menu {
+     started: Vec<String>,
+     /// The values at start, never changed: one the list lacks stays in [`Menu::change`]'s cycle.
+     launched: Vec<String>,
++    /// The tab shown.
++    tab: usize,
+     /// The line picked: an item, or an action after them.
+     at: usize,
++    zone: Zone,
++    /// The button picked at the bottom.
++    button: usize,
++    /// The first line of the list shown, and how many lines fit.
++    first: usize,
++    fits: usize,
+     note: String,
+     changed: bool,
+-    /// What the buffer holds: the frame-rate line, or (none) the menu's lines.
+-    painted: Option<String>,
+-    buffers: Option<Buffers>,
+-    failed: bool,
+-    /// The picture the failed buffers were for: a change of it tries again.
+-    failed_at: Option<(DXGI_FORMAT, u32)>,
+     /// The saves in `Saves` that can be imported (read when the menu opens), and the line
+     /// picked in their list (`imports.len()`: the line back), shown while `picking`.
+     imports: Vec<String>,
+@@ -1720,234 +1687,700 @@ pub(super) struct Menu {
+     picking: bool,
+     /// The key bindings list, while it is shown.
+     binds: Option<binds::Binds>,
+-    /// The swap chain's size, as the last draw had it: the mouse is mapped by it.
+-    backbuffer: (u32, u32),
+-    /// Last mapped swap-chain cursor position, so stationary cursor doesn't fight Up/Down.
+-    last_cursor: Option<(u32, u32)>,
++    /// The card and the frame-rate line, on the card's memory.
++    card: Option<Sprite>,
++    pill: Option<Sprite>,
++    /// What the line holds: frames rendered and shown a second.
++    pill_shows: Option<(u32, Option<u32>, bool)>,
++    failed: bool,
++    /// The card's place on the picture, and the picture's size, as the last draw had them.
++    place: (u32, u32),
++    output: (u32, u32),
++    /// What each part of the card does, as last painted (in the card's pixels).
++    hits: Vec<(Area, Hit)>,
++    hover: Option<Hit>,
+     /// The preset shown on the PRESETS row but not applied yet: left and right only pick one,
+     /// Enter applies it (a stray press must not change resolution and ray tracing).
+     preset_pick: Option<String>,
++    /// The pointer's last place on the card, to see it move.
++    pointer: Option<(f32, f32)>,
++    /// What moves, and whether the last frame painted for it (painted once more after).
++    motion: Motion,
++    was_moving: bool,
++    /// The card's unchanging parts (background, edge, icon, the line under the title), painted
++    /// once for its size; and the canvas painted into, kept from paint to paint.
++    base: Option<Canvas>,
++    spare: Option<Canvas>,
+ }
+ 
+-impl Menu {
+-    pub(super) fn new() -> Menu {
+-        // Start the key thread now: F1 must be seen while the menu is closed.
+-        watch_keys();
+-        // `DARNER_MENU_OPEN=1`: shown from the start (to look at it in a run nobody presses keys in).
+-        if std::env::var_os("DARNER_MENU_OPEN").is_some_and(|v| v == "1") {
+-            crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
+-        }
+-        let values: Vec<String> = ITEMS
+-            .iter()
+-            .map(|i| {
+-                let v = get(i.var);
+-                if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" {
+-                    String::new()
+-                } else if i.var == HOME_ROW || i.var == CACHE_ROW {
+-                    picked_folder(i.var)
+-                } else if i.var == PAGE && v.is_empty() {
+-                    // Never saved: every start opens on the first page, shown by its name.
+-                    "picture".to_owned()
+-                } else {
+-                    v
+-                }
+-            })
+-            .collect();
+-        Menu { started: values.clone(), launched: values.clone(), values, at: 0, note: String::new(), changed: true, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None }
+-    }
+-
+-    fn open() -> bool {
+-        crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
+-    }
++/// The card's parts, `s` being the picture's height over 1080.
++struct Layout {
++    pad: f32,
++    list_top: f32,
++    row: f32,
++    list_bottom: f32,
++    footer: f32,
++}
+ 
+-    /// The value of the setting `var` as the menu holds it now.
+-    fn value(&self, var: &str) -> &str {
+-        ITEMS.iter().position(|i| i.var == var).map_or("", |i| self.values[i].as_str())
+-    }
++fn layout(s: f32, height: f32) -> Layout {
++    let footer = height - 80.0 * s;
++    let list_bottom = footer - 108.0 * s;
++    Layout { pad: 28.0 * s, list_top: 152.0 * s, row: 54.0 * s, list_bottom, footer }
++}
+ 
+-    /// Row `row` is left out: the picture row of the console not picked.
+-    fn hidden(&self, row: usize) -> bool {
+-        let series_s = self.value(CONSOLE) == "series-s";
+-        let page = match self.value(PAGE) {
+-            "" => "picture",
+-            page => page,
+-        };
+-        // The tools (shaders, saves, reset) are on their own page; close and save on every page.
+-        if let Some(action) = row.checked_sub(ITEMS.len()) {
+-            return action < CLOSE && page != "tools";
+-        }
+-        ITEMS.get(row).is_some_and(|i| {
+-            (if series_s { i.var == X_RES } else { i.var == S_RES }) || (i.var != PRESET && i.var != PAGE && page_of(i.var) != page)
+-        })
+-    }
++/// A value easing to another over a few frames.
++#[derive(Clone, Copy, Debug)]
++struct Tween {
++    from: f32,
++    to: f32,
++    since: Option<Instant>,
++    ms: f32,
++}
+ 
+-    /// The rows shown, settings then actions.
+-    fn rows(&self) -> Vec<usize> {
+-        (0..ITEMS.len() + ACTIONS.len()).filter(|r| !self.hidden(*r)).collect()
++impl Tween {
++    const fn at(v: f32) -> Tween {
++        Tween { from: v, to: v, since: None, ms: 1.0 }
+     }
+ 
+-    /// Visible main-menu rows in the current scroll window.
+-    fn main_visible_rows(&self) -> Vec<usize> {
+-        let rows = self.rows();
+-        let total = rows.len();
+-        let at = rows.iter().position(|r| *r == self.at).unwrap_or(0);
+-        let first = at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
+-        rows[first..(first + ROWS).min(total)].to_vec()
++    fn progress(&self, now: Instant) -> f32 {
++        self.since.map_or(1.0, |since| (now.saturating_duration_since(since).as_secs_f32() * 1000.0 / self.ms).min(1.0))
+     }
+ 
+-    /// The slot of the first save's row and the save-list rows shown (`picking` mode): while
+-    /// there are no saves, the first slot says so ([`PICK_NONE`]).
+-    fn pick_visible_layout(&self) -> (usize, Vec<usize>) {
+-        let first_slot = usize::from(self.imports.is_empty());
+-        let rows = ROWS - first_slot;
+-        let total = self.imports.len() + 1;
+-        let first = self.import_at.saturating_sub(rows / 2).min(total.saturating_sub(rows));
+-        (first_slot, (first..(first + rows).min(total)).collect())
++    /// Where it is at `now`: quick at first, settling at the end (a cubic ease-out).
++    fn value(&self, now: Instant) -> f32 {
++        let p = self.progress(now);
++        self.from + (self.to - self.from) * (1.0 - (1.0 - p).powi(3))
+     }
+ 
+-    /// Visible key-binding rows in the current scroll window.
+-    fn bind_visible_rows(b: &binds::Binds) -> Vec<usize> {
+-        let total = binds::ROWS.len() + 1;
+-        let first = b.at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
+-        (first..(first + ROWS).min(total)).collect()
++    fn moving(&self, now: Instant) -> bool {
++        self.progress(now) < 1.0
+     }
+ 
+-    /// The slot of the first row and the rows shown, for whichever list is open. The picture
+-    /// is drawn from it ([`Menu::view`]) and the mouse is mapped by it ([`Menu::hit_test`]).
+-    fn visible_layout(&self) -> (usize, Vec<usize>) {
+-        if self.picking {
+-            self.pick_visible_layout()
+-        } else if let Some(b) = &self.binds {
+-            (0, Self::bind_visible_rows(b))
+-        } else {
+-            (0, self.main_visible_rows())
++    /// On to `to` from where it is now, over `ms` milliseconds (at once with motion off).
++    fn go(&mut self, to: f32, ms: f32, now: Instant) {
++        if (to - self.to).abs() < 0.01 {
++            return;
+         }
++        *self = if motion_on() { Tween { from: self.value(now), to, since: Some(now), ms } } else { Tween::at(to) };
+     }
++}
+ 
+-    /// The row shown `step` (+1 / -1) from the one picked, round the ends.
+-    fn step(&self, step: isize) -> usize {
+-        let rows = self.rows();
+-        let n = rows.len() as isize;
+-        match rows.iter().position(|r| *r == self.at) {
+-            Some(p) => rows[(p as isize + step).rem_euclid(n) as usize],
+-            None => rows.iter().copied().find(|r| *r > self.at).unwrap_or(rows[0]),
+-        }
+-    }
++/// `DARNER_MENU_MOTION=0`: the menu without motion (VI-Launcher's Animations off).
++fn motion_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    *ON.get_or_init(|| std::env::var_os("DARNER_MENU_MOTION").is_none_or(|v| v != "0"))
++}
+ 
+-    /// What the box shows now ([`View`]).
+-    fn view(&self) -> View {
+-        self.view_with_streamline(std::env::var_os("DARNER_STREAMLINE_DIR").is_some())
+-    }
++/// How long each motion takes, in milliseconds.
++const SLIDE_IN: f32 = 280.0;
++const SLIDE_OUT: f32 = 180.0;
++const RING: f32 = 140.0;
++const PILL: f32 = 220.0;
++const LIST: f32 = 240.0;
++const KNOB: f32 = 160.0;
++
++/// What moves, as on a console: the card sliding in from the right and out again, the focus
++/// gliding from line to line, the tab's pill to the tab picked, a new tab's list coming in
++/// from the side it was picked on, a switch's knob going over.
++struct Motion {
++    /// 0: in place; 1: past the picture's right edge.
++    slide: Tween,
++    /// The focus's top in the list, in the card's pixels (none while it is elsewhere).
++    ring: Option<Tween>,
++    /// The picked tab's pill: its left edge and its width.
++    pill: Option<(Tween, Tween)>,
++    /// 1 right after a change of tab, easing to 0: how far off and how veiled the list is;
++    /// `side`: +1 coming from the right, -1 from the left.
++    list: Tween,
++    side: f32,
++    /// A switch going over: its row, and 0 (off) to 1 (on).
++    knob: Option<(usize, Tween)>,
++}
+ 
+-    #[cfg(test)]
+-    fn lines(&self) -> Vec<String> {
+-        self.view().lines()
++impl Motion {
++    fn new() -> Motion {
++        Motion { slide: Tween::at(1.0), ring: None, pill: None, list: Tween::at(0.0), side: 1.0, knob: None }
+     }
+ 
+-    #[cfg(test)]
+-    fn lines_with_streamline(&self, streamline_configured: bool) -> Vec<String> {
+-        self.view_with_streamline(streamline_configured).lines()
 +    /// Something on the card moves: it is painted again each frame (the slide is not: the
 +    /// same picture is copied to another place).
 +    fn painting(&self, now: Instant) -> bool {
@@ -1961,8 +2189,11 @@ index 3a8be133..804e5187 100644
 +            || self.pill.is_some_and(|(x, w)| x.moving(now) || w.moving(now))
 +            || self.list.moving(now)
 +            || self.knob.is_some_and(|(_, t)| t.moving(now))
-+    }
-+
+     }
+ 
+-    fn view_with_streamline(&self, streamline_configured: bool) -> View {
+-        if self.picking {
+-            return self.pick_view();
 +    /// Everything where it goes (a preview: a still picture).
 +    fn settle(&mut self) {
 +        let end = |t: &mut Tween| *t = Tween::at(t.to);
@@ -1970,53 +2201,101 @@ index 3a8be133..804e5187 100644
 +        end(&mut self.list);
 +        if let Some(r) = &mut self.ring {
 +            end(r);
-+        }
+         }
+-        if let Some(b) = &self.binds {
+-            return self.bind_view(b);
+-        }
+-        let visible = self.main_visible_rows();
+-        let pad_help = "D-PAD/ARROWS PICK OR CHANGE   A/CROSS OR ENTER SELECTS";
+-        let (hint, help) = match crate::settings_pad_mode() {
+-            crate::SettingsPadMode::StickShortcut => ("F1/ESC OR L3+R3 OR B/CIRCLE CLOSES", pad_help),
+-            crate::SettingsPadMode::MenuOnly => ("F1/ESC OR B/CIRCLE CLOSES", pad_help),
+-            crate::SettingsPadMode::Off => ("F1 OR ESC CLOSES", "UP/DOWN PICK  LEFT/RIGHT CHANGE  ENTER DOES IT"),
+-        };
+-        let picked = visible.iter().position(|row| *row == self.at);
+-        let rows = visible
+-            .iter()
+-            .map(|&row| {
+-                if let Some(item) = ITEMS.get(row) {
+-                    let value = &self.values[row];
+-                    let pick = self.preset_pick.as_ref().filter(|_| item.var == PRESET);
+-                    let shown = match pick {
+-                        Some(pick) => format!("{} (ENTER)", shown_value(item, pick)),
+-                        None => shown_value(item, value),
+-                    };
+-                    let mark = if item.var == PAGE {
+-                        ""
+-                    } else if *value != self.started[row] { if live(item) { "*LIVE" } else { "*" } } else if live(item) { "LIVE" } else { "" };
+-                    Row::Setting { label: item.label, colour: value_colour(item.var, &shown), value: shown, mark }
+-                } else {
+-                    let action = row - ITEMS.len();
+-                    Row::Line { text: ACTIONS[action].to_owned(), colour: action_colour(action, row == self.at), strong: true }
+-                }
+-            })
+-            .collect();
+-        let (about, about_colour) = self.about(streamline_configured);
+-        let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT THE NEXT START UNLESS LIVE".to_owned() } else { self.note.clone() };
+-        View { title: TITLE, hint, help, lead: None, rows, picked, about, about_colour, note }
+-    }
+-
+-    /// What the row picked does, in the three lines under the list, and the colour it is
+-    /// said in: a warning's for what costs something, an accent's for what saves or shares.
+-    fn about(&self, streamline_configured: bool) -> ([&'static str; 3], Rgb) {
+-        if self.at == ITEMS.len() + PRELOAD {
+-            (ABOUT_PRELOAD, theme::CYAN)
+-        } else if self.at == ITEMS.len() + CLEAR {
+-            (ABOUT_CLEAR, theme::AMBER)
+-        } else if self.at == ITEMS.len() + EXPORT {
+-            (ABOUT_EXPORT, theme::CYAN)
+-        } else if self.at == ITEMS.len() + IMPORT {
+-            (ABOUT_IMPORT, theme::CYAN)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == MFG) {
+-            (ABOUT_MFG, theme::AMBER)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == S_RES) {
+-            (ABOUT_S_RES, theme::CYAN)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == FORCE_MFG) {
+-            (ABOUT_FORCE_MFG, theme::AMBER)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == "DARNER_SHADOW_LIFT") {
+-            (ABOUT_SHADOW_LIFT, theme::CYAN)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == DLSS)
+-            && !matches!(self.values[self.at].as_str(), "" | "off")
+-            && !streamline_configured
+-        {
+-            (ABOUT_NO_DLSS, theme::AMBER)
+-        } else if ITEMS.get(self.at).is_some_and(|i| i.var == FRAMEGEN && !live(i))
+-            && !matches!(self.values[self.at].as_str(), "" | "0")
+-        {
+-            (ABOUT_FRAMEGEN_RESTART, theme::AMBER)
+-        } else if self.at == ITEMS.len() + SAVE_RESTART {
+-            (ABOUT_SAVE_RESTART, theme::PINK)
+-        } else if self.at == ITEMS.len() + SAVE_NEXT {
+-            (ABOUT_SAVE_NEXT, theme::CYAN)
+-        } else if self.at == ITEMS.len() + SAVE_QUIT {
+-            (ABOUT_SAVE_QUIT, theme::PINK)
+-        } else if self.at == ITEMS.len() + RESET {
+-            (ABOUT_RESET, theme::AMBER)
+-        } else if self.at == ITEMS.len() + CLOSE {
+-            (ABOUT_CLOSE, theme::MUTED)
+-        } else {
+-            (ITEMS.get(self.at).map_or([""; 3], |i| about_item(i.var)), theme::CYAN)
 +        if let Some((x, w)) = &mut self.pill {
 +            end(x);
 +            end(w);
          }
--        let Some(picture) = canvas.pack(self.format, self.pitch as usize) else { return };
--        self.drawn = Some((drawn.0.min(canvas.width), drawn.1.min(canvas.height)));
--        self.turn = (self.turn + 1) % UPLOADS;
--        // SAFETY: a mapped upload buffer of the picture's size or more, which the card read frames ago.
--        unsafe { std::ptr::copy_nonoverlapping(picture.as_ptr(), self.uploads[self.turn].1, picture.len()) };
--        self.fresh = true;
 +        self.knob = None;
      }
- }
++}
  
--/// The menu of a presenter.
--pub(super) struct Menu {
--    /// The values chosen, by item (as at start until changed).
--    values: Vec<String>,
--    /// The values at start, then at the last save: [`Menu::save`] writes what differs.
--    started: Vec<String>,
--    /// The values at start, never changed: one the list lacks stays in [`Menu::change`]'s cycle.
--    launched: Vec<String>,
--    /// The line picked: an item, or an action after them.
--    at: usize,
--    note: String,
--    changed: bool,
--    /// What the buffer holds: the frame-rate line, or (none) the menu's lines.
--    painted: Option<String>,
--    buffers: Option<Buffers>,
--    failed: bool,
--    /// The picture the failed buffers were for: a change of it tries again.
--    failed_at: Option<(DXGI_FORMAT, u32)>,
--    /// The saves in `Saves` that can be imported (read when the menu opens), and the line
--    /// picked in their list (`imports.len()`: the line back), shown while `picking`.
--    imports: Vec<String>,
--    import_at: usize,
--    picking: bool,
--    /// The key bindings list, while it is shown.
--    binds: Option<binds::Binds>,
--    /// The swap chain's size, as the last draw had it: the mouse is mapped by it.
--    backbuffer: (u32, u32),
--    /// Last mapped swap-chain cursor position, so stationary cursor doesn't fight Up/Down.
--    last_cursor: Option<(u32, u32)>,
--    /// The preset shown on the PRESETS row but not applied yet: left and right only pick one,
--    /// Enter applies it (a stray press must not change resolution and ray tracing).
--    preset_pick: Option<String>,
+-    /// The list KEY BINDINGS opens.
+-    fn bind_view(&self, b: &binds::Binds) -> View {
+-        let visible = Self::bind_visible_rows(b);
+-        let picked = visible.iter().position(|row| *row == b.at);
+-        let rows = visible
+-            .iter()
+-            .map(|&row| match binds::ROWS.get(row) {
+-                Some((name, label)) => {
+-                    let value = b.value(name);
+-                    Row::Bind { label, value: if value.is_empty() { "NONE".to_owned() } else { value } }
 +/// The tabs' pills, left edge and width each, at scale `s` from `pad`.
 +fn tab_boxes(s: f32, pad: f32) -> Vec<(f32, f32)> {
 +    let font = Font::semibold(14.0 * s);
@@ -2057,55 +2336,34 @@ index 3a8be133..804e5187 100644
 +    let vi = Font::black_italic(150.0 * k);
 +    c.text(x + 16.0 * k, y + 52.0 * k, "VI", vi, Rgba::hex(0x0A0414, 0.7));
 +    c.text(x + 11.0 * k, y + 46.0 * k, "VI", vi, colour::white());
- }
- 
- impl Menu {
-@@ -1556,215 +1670,502 @@ impl Menu {
-         if std::env::var_os("DARNER_MENU_OPEN").is_some_and(|v| v == "1") {
-             crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
-         }
--        let values: Vec<String> = ITEMS
--            .iter()
--            .map(|i| {
--                let v = get(i.var);
--                if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" {
--                    String::new()
--                } else if i.var == PAGE && v.is_empty() {
--                    // Never saved: every start opens on the first page, shown by its name.
--                    "picture".to_owned()
--                } else {
--                    v
--                }
--            })
--            .collect();
--        Menu { started: values.clone(), launched: values.clone(), values, at: 0, note: String::new(), changed: true, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None }
--    }
--
--    fn open() -> bool {
--        crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
--    }
--
--    /// The value of the setting `var` as the menu holds it now.
--    fn value(&self, var: &str) -> &str {
--        ITEMS.iter().position(|i| i.var == var).map_or("", |i| self.values[i].as_str())
++}
++
++impl Menu {
++    pub(super) fn new() -> Menu {
++        // Start the key thread now: F1 must be seen while the menu is closed.
++        watch_keys();
++        // `DARNER_MENU_OPEN=1`: shown from the start (to look at it in a run nobody presses keys in).
++        if std::env::var_os("DARNER_MENU_OPEN").is_some_and(|v| v == "1") {
++            crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
++        }
 +        Self::with(
 +            ITEMS
 +                .iter()
 +                .map(|i| {
 +                    let v = get(i.var);
 +                    // "0" (an older file's OFF) is shown as OFF.
-+                    if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" { String::new() } else { v }
++                    if i.var == "DARNER_VEHICLE_AUTO_CENTER" && v != "1" {
++                        String::new()
++                    } else if i.var == HOME_ROW || i.var == CACHE_ROW {
++                        picked_folder(i.var)
++                    } else {
++                        v
++                    }
 +                })
 +                .collect(),
 +        )
-     }
- 
--    /// Row `row` is left out: the picture row of the console not picked.
--    fn hidden(&self, row: usize) -> bool {
--        let series_s = self.value(CONSOLE) == "series-s";
--        let page = match self.value(PAGE) {
--            "" => "picture",
--            page => page,
++    }
++
 +    fn with(values: Vec<String>) -> Menu {
 +        let mut menu = Menu {
 +            started: values.clone(),
@@ -2137,58 +2395,29 @@ index 3a8be133..804e5187 100644
 +            was_moving: false,
 +            base: None,
 +            spare: None,
-         };
--        // The tools (shaders, saves, reset) are on their own page; close and save on every page.
--        if let Some(action) = row.checked_sub(ITEMS.len()) {
--            return action < CLOSE && page != "tools";
++        };
 +        menu.at = menu.rows().first().copied().unwrap_or(0);
 +        // Open from the start (`DARNER_MENU_OPEN=1`): in place, not sliding in.
 +        if Self::open() {
 +            menu.motion.slide = Tween::at(0.0);
-         }
--        ITEMS.get(row).is_some_and(|i| {
--            (if series_s { i.var == X_RES } else { i.var == S_RES }) || (i.var != PRESET && i.var != PAGE && page_of(i.var) != page)
--        })
--    }
--
--    /// The rows shown, settings then actions.
--    fn rows(&self) -> Vec<usize> {
--        (0..ITEMS.len() + ACTIONS.len()).filter(|r| !self.hidden(*r)).collect()
++        }
 +        menu
-     }
- 
--    /// Visible main-menu rows in the current scroll window.
--    fn main_visible_rows(&self) -> Vec<usize> {
--        let rows = self.rows();
--        let total = rows.len();
--        let at = rows.iter().position(|r| *r == self.at).unwrap_or(0);
--        let first = at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
--        rows[first..(first + ROWS).min(total)].to_vec()
++    }
++
 +    fn open() -> bool {
 +        crate::SETTINGS_MENU_OPEN.load(Ordering::Relaxed)
-     }
- 
--    /// The slot of the first save's row and the save-list rows shown (`picking` mode): while
--    /// there are no saves, the first slot says so ([`PICK_NONE`]).
--    fn pick_visible_layout(&self) -> (usize, Vec<usize>) {
--        let first_slot = usize::from(self.imports.is_empty());
--        let rows = ROWS - first_slot;
--        let total = self.imports.len() + 1;
--        let first = self.import_at.saturating_sub(rows / 2).min(total.saturating_sub(rows));
--        (first_slot, (first..(first + rows).min(total)).collect())
-+    /// The lines of the tab shown: its settings, or (SYSTEM) its actions.
++    }
++
++    /// The lines of the tab shown: its settings, or (SYSTEM) its actions and then its settings
++    /// (the folders).
 +    fn rows(&self) -> Vec<usize> {
++        let settings = (0..ITEMS.len()).filter(|&i| tab_of(ITEMS[i].var) == self.tab && !self.hidden(i));
 +        if self.tab == SYSTEM_TAB {
-+            return SYSTEM_ACTIONS.iter().map(|a| ITEMS.len() + a).collect();
++            return SYSTEM_ACTIONS.iter().map(|a| ITEMS.len() + a).chain(settings).collect();
 +        }
-+        (0..ITEMS.len()).filter(|&i| tab_of(ITEMS[i].var) == self.tab && !self.hidden(i)).collect()
-     }
- 
--    /// Visible key-binding rows in the current scroll window.
--    fn bind_visible_rows(b: &binds::Binds) -> Vec<usize> {
--        let total = binds::ROWS.len() + 1;
--        let first = b.at.saturating_sub(ROWS / 2).min(total.saturating_sub(ROWS));
--        (first..(first + ROWS).min(total)).collect()
++        settings.collect()
++    }
++
 +    /// The line `step` (+1 / -1) from the one picked in the tab, round the ends.
 +    #[cfg(test)]
 +    fn step(&self, step: isize) -> usize {
@@ -2198,33 +2427,20 @@ index 3a8be133..804e5187 100644
 +            Some(p) => rows[(p as isize + step).rem_euclid(n) as usize],
 +            None => rows.iter().copied().find(|r| *r > self.at).unwrap_or(rows[0]),
 +        }
-     }
- 
--    /// The slot of the first row and the rows shown, for whichever list is open. The picture
--    /// is drawn from it ([`Menu::view`]) and the mouse is mapped by it ([`Menu::hit_test`]).
--    fn visible_layout(&self) -> (usize, Vec<usize>) {
++    }
++
 +    /// The list shown: its length and the line picked in it.
 +    fn list(&self) -> (usize, usize) {
-         if self.picking {
--            self.pick_visible_layout()
++        if self.picking {
 +            (self.imports.len() + 1, self.import_at)
-         } else if let Some(b) = &self.binds {
--            (0, Self::bind_visible_rows(b))
++        } else if let Some(b) = &self.binds {
 +            (binds::ROWS.len() + 1, b.at)
-         } else {
--            (0, self.main_visible_rows())
++        } else {
 +            let rows = self.rows();
 +            (rows.len(), rows.iter().position(|r| *r == self.at).unwrap_or(0))
-         }
-     }
- 
--    /// The row shown `step` (+1 / -1) from the one picked, round the ends.
--    fn step(&self, step: isize) -> usize {
--        let rows = self.rows();
--        let n = rows.len() as isize;
--        match rows.iter().position(|r| *r == self.at) {
--            Some(p) => rows[(p as isize + step).rem_euclid(n) as usize],
--            None => rows.iter().copied().find(|r| *r > self.at).unwrap_or(rows[0]),
++        }
++    }
++
 +    /// Picks line `i` of the list shown.
 +    fn pick(&mut self, i: usize) {
 +        if self.picking {
@@ -2235,12 +2451,9 @@ index 3a8be133..804e5187 100644
 +            }
 +        } else if let Some(&row) = self.rows().get(i) {
 +            self.at = row;
-         }
-     }
- 
--    /// What the box shows now ([`View`]).
--    fn view(&self) -> View {
--        self.view_with_streamline(std::env::var_os("DARNER_STREAMLINE_DIR").is_some())
++        }
++    }
++
 +    /// Moves the line picked by `by`; false at an end (where the focus leaves the list).
 +    fn move_pick(&mut self, by: isize) -> bool {
 +        self.drop_preset_pick();
@@ -2251,11 +2464,8 @@ index 3a8be133..804e5187 100644
 +        }
 +        self.pick(to as usize);
 +        true
-     }
- 
--    #[cfg(test)]
--    fn lines(&self) -> Vec<String> {
--        self.view().lines()
++    }
++
 +    fn set_tab(&mut self, tab: usize) {
 +        self.drop_preset_pick();
 +        let (n, old, new) = (TABS.len(), self.tab, tab % TABS.len());
@@ -2278,58 +2488,19 @@ index 3a8be133..804e5187 100644
 +        self.at = self.rows().first().copied().unwrap_or(0);
 +        self.first = 0;
 +        self.note.clear();
-     }
- 
--    #[cfg(test)]
--    fn lines_with_streamline(&self, streamline_configured: bool) -> Vec<String> {
--        self.view_with_streamline(streamline_configured).lines()
++    }
++
 +    /// The buttons at the bottom of what is shown: SAVE AND RESTART and CLOSE, or BACK.
 +    fn buttons(&self) -> usize {
 +        if self.picking || self.binds.is_some() { 1 } else { BUTTONS.len() }
-     }
- 
--    fn view_with_streamline(&self, streamline_configured: bool) -> View {
++    }
++
 +    /// What the line picked does, in the menu's three lines (the more particular notes, such
 +    /// as [`ABOUT_NO_DLSS`], first); the focused button's too.
 +    fn about(&self) -> Option<[&'static str; 3]> {
-         if self.picking {
--            return self.pick_view();
++        if self.picking {
 +            return Some(ABOUT_PICK);
-         }
--        if let Some(b) = &self.binds {
--            return self.bind_view(b);
--        }
--        let visible = self.main_visible_rows();
--        let pad_help = "D-PAD/ARROWS PICK OR CHANGE   A/CROSS OR ENTER SELECTS";
--        let (hint, help) = match crate::settings_pad_mode() {
--            crate::SettingsPadMode::StickShortcut => ("F1/ESC OR L3+R3 OR B/CIRCLE CLOSES", pad_help),
--            crate::SettingsPadMode::MenuOnly => ("F1/ESC OR B/CIRCLE CLOSES", pad_help),
--            crate::SettingsPadMode::Off => ("F1 OR ESC CLOSES", "UP/DOWN PICK  LEFT/RIGHT CHANGE  ENTER DOES IT"),
--        };
--        let picked = visible.iter().position(|row| *row == self.at);
--        let rows = visible
--            .iter()
--            .map(|&row| {
--                if let Some(item) = ITEMS.get(row) {
--                    let value = &self.values[row];
--                    let pick = self.preset_pick.as_ref().filter(|_| item.var == PRESET);
--                    let shown = match pick {
--                        Some(pick) => format!("{} (ENTER)", shown_value(item, pick)),
--                        None => shown_value(item, value),
--                    };
--                    let mark = if item.var == PAGE {
--                        ""
--                    } else if *value != self.started[row] { if live(item) { "*LIVE" } else { "*" } } else if live(item) { "LIVE" } else { "" };
--                    Row::Setting { label: item.label, colour: value_colour(item.var, &shown), value: shown, mark }
--                } else {
--                    let action = row - ITEMS.len();
--                    Row::Line { text: ACTIONS[action].to_owned(), colour: action_colour(action, row == self.at), strong: true }
--                }
--            })
--            .collect();
--        let (about, about_colour) = self.about(streamline_configured);
--        let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT THE NEXT START UNLESS LIVE".to_owned() } else { self.note.clone() };
--        View { title: TITLE, hint, help, lead: None, rows, picked, about, about_colour, note }
++        }
 +        if self.binds.is_some() {
 +            return Some(ABOUT_BINDS);
 +        }
@@ -2370,46 +2541,8 @@ index 3a8be133..804e5187 100644
 +        } else {
 +            item.map_or([""; 3], |i| about_item(i.var))
 +        })
-     }
- 
--    /// What the row picked does, in the three lines under the list, and the colour it is
--    /// said in: a warning's for what costs something, an accent's for what saves or shares.
--    fn about(&self, streamline_configured: bool) -> ([&'static str; 3], Rgb) {
--        if self.at == ITEMS.len() + PRELOAD {
--            (ABOUT_PRELOAD, theme::CYAN)
--        } else if self.at == ITEMS.len() + CLEAR {
--            (ABOUT_CLEAR, theme::AMBER)
--        } else if self.at == ITEMS.len() + EXPORT {
--            (ABOUT_EXPORT, theme::CYAN)
--        } else if self.at == ITEMS.len() + IMPORT {
--            (ABOUT_IMPORT, theme::CYAN)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == MFG) {
--            (ABOUT_MFG, theme::AMBER)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == S_RES) {
--            (ABOUT_S_RES, theme::CYAN)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == FORCE_MFG) {
--            (ABOUT_FORCE_MFG, theme::AMBER)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == "DARNER_SHADOW_LIFT") {
--            (ABOUT_SHADOW_LIFT, theme::CYAN)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == DLSS)
--            && !matches!(self.values[self.at].as_str(), "" | "off")
--            && !streamline_configured
--        {
--            (ABOUT_NO_DLSS, theme::AMBER)
--        } else if ITEMS.get(self.at).is_some_and(|i| i.var == FRAMEGEN && !live(i))
--            && !matches!(self.values[self.at].as_str(), "" | "0")
--        {
--            (ABOUT_FRAMEGEN_RESTART, theme::AMBER)
--        } else if self.at == ITEMS.len() + SAVE_RESTART {
--            (ABOUT_SAVE_RESTART, theme::PINK)
--        } else if self.at == ITEMS.len() + SAVE_NEXT {
--            (ABOUT_SAVE_NEXT, theme::CYAN)
--        } else if self.at == ITEMS.len() + SAVE_QUIT {
--            (ABOUT_SAVE_QUIT, theme::PINK)
--        } else if self.at == ITEMS.len() + RESET {
--            (ABOUT_RESET, theme::AMBER)
--        } else if self.at == ITEMS.len() + CLOSE {
--            (ABOUT_CLOSE, theme::MUTED)
++    }
++
 +    /// The values the settings file holds now: a launcher may have changed them while the game
 +    /// runs. Those that apply at once are applied.
 +    fn sync_from_file(&mut self) {
@@ -2441,8 +2574,7 @@ index 3a8be133..804e5187 100644
 +            self.motion.pill = None;
 +            self.motion.knob = None;
 +            self.motion.list = Tween::at(0.0);
-         } else {
--            (ITEMS.get(self.at).map_or([""; 3], |i| about_item(i.var)), theme::CYAN)
++        } else {
 +            self.motion.slide.go(1.0, SLIDE_OUT, now);
 +        }
 +        self.note.clear();
@@ -2483,7 +2615,12 @@ index 3a8be133..804e5187 100644
 +                    self.note.clear();
 +                    self.first = 0;
 +                    self.zone = Zone::List;
-+                }
+                 }
+-                None => Row::Line { text: BINDS_BACK.to_owned(), colour: theme::PINK, strong: true },
+-            })
+-            .collect();
+-        let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT THE NEXT START UNLESS LIVE".to_owned() } else { self.note.clone() };
+-        View { title: BINDS_TITLE, hint: BINDS_HINT, help: BINDS_HELP, lead: None, rows, picked, about: ABOUT_BINDS, about_colour: theme::CYAN, note }
 +                None => BINDS_OFF.clone_into(&mut self.note),
 +            },
 +            Some(item) if item.var == PRESET => {
@@ -2496,31 +2633,16 @@ index 3a8be133..804e5187 100644
 +            }
 +            Some(_) => self.change_and_save(row, 1),
 +            None => self.action(row - ITEMS.len(), confirmed),
-         }
-     }
- 
--    /// The list KEY BINDINGS opens.
--    fn bind_view(&self, b: &binds::Binds) -> View {
--        let visible = Self::bind_visible_rows(b);
--        let picked = visible.iter().position(|row| *row == b.at);
--        let rows = visible
--            .iter()
--            .map(|&row| match binds::ROWS.get(row) {
--                Some((name, label)) => {
--                    let value = b.value(name);
--                    Row::Bind { label, value: if value.is_empty() { "NONE".to_owned() } else { value } }
++        }
++    }
++
 +    /// Runs action `a` of [`ACTIONS`].
 +    fn action(&mut self, a: usize, confirmed: bool) {
 +        match a {
 +            0 => {
 +                if self.save() {
 +                    self.restart(Then::Play);
-                 }
--                None => Row::Line { text: BINDS_BACK.to_owned(), colour: theme::PINK, strong: true },
--            })
--            .collect();
--        let note = if self.note.is_empty() { "* = CHANGED: APPLIES AT THE NEXT START UNLESS LIVE".to_owned() } else { self.note.clone() };
--        View { title: BINDS_TITLE, hint: BINDS_HINT, help: BINDS_HELP, lead: None, rows, picked, about: ABOUT_BINDS, about_colour: theme::CYAN, note }
++                }
 +            }
 +            1 => {
 +                self.save();
@@ -2736,7 +2858,7 @@ index 3a8be133..804e5187 100644
      }
  
      /// While a binding waits for its key: the key or button pressed is written.
-@@ -1782,43 +2183,9 @@ impl Menu {
+@@ -1965,43 +2398,9 @@ impl Menu {
          let (name, label) = binds::ROWS[b.at];
          let key = binds::name(vk);
          self.note = if b.set(name, &key) { format!("{label}: {}", key.to_ascii_uppercase()) } else { "COULD NOT SAVE BINDINGS.INI".to_owned() };
@@ -2780,7 +2902,7 @@ index 3a8be133..804e5187 100644
      /// Changes item `i` by `step` (+1 / -1) through its values, and the one it started with if
      /// the list lacks it (set by hand, as `DARNER_AMBIENT=1.5`): after the last one.
      fn change(&mut self, i: usize, step: isize) {
-@@ -1840,6 +2207,13 @@ impl Menu {
+@@ -2023,6 +2422,13 @@ impl Menu {
          }
          // Past the list: `own`, the only value there.
          self.values[i] = listed.get(next as usize).map_or_else(|| own.cloned().unwrap_or_default(), |(v, _)| (*v).to_owned());
@@ -2794,7 +2916,7 @@ index 3a8be133..804e5187 100644
          if live(item) {
              self.apply_live(i);
          }
-@@ -1858,8 +2232,7 @@ impl Menu {
+@@ -2041,8 +2447,7 @@ impl Menu {
  
      /// Left and right on PRESETS only pick the preset shown; nothing is set until Enter
      /// ([`Menu::apply_picked_preset`]). The row stops at its ends: one press left from CUSTOM
@@ -2804,7 +2926,7 @@ index 3a8be133..804e5187 100644
      fn pick_preset(&mut self, i: usize, step: isize) {
          let listed = ITEMS[i].values();
          let shown = self.preset_pick.as_deref().unwrap_or(&self.values[i]);
-@@ -1885,6 +2258,13 @@ impl Menu {
+@@ -2068,6 +2473,13 @@ impl Menu {
          true
      }
  
@@ -2818,34 +2940,21 @@ index 3a8be133..804e5187 100644
      /// The preset picked sets its rows (`PRESETS`); CUSTOM leaves them as they are.
      fn apply_preset(&mut self) {
          let Some(rows) = PRESETS.iter().find(|(name, _)| *name == self.value(PRESET)).map(|(_, rows)| *rows) else {
-@@ -1985,7 +2365,7 @@ impl Menu {
+@@ -2162,7 +2574,7 @@ impl Menu {
              .filter(|(k, _)| k.starts_with("DARNER_"))
              .collect();
          for (i, item) in ITEMS.iter().enumerate() {
--            if self.values[i] == self.started[i] || item.var == PAGE {
-+            if self.values[i] == self.started[i] {
+-            if self.values[i] == self.started[i] || item.var == PAGE || item.var == HOME_ROW || item.var == CACHE_ROW {
++            if self.values[i] == self.started[i] || item.var == HOME_ROW || item.var == CACHE_ROW {
                  continue;
              }
              kept.retain(|(k, _)| k != item.var);
-@@ -2001,12 +2381,9 @@ impl Menu {
-         for (k, v) in &kept {
-             text.push_str(&format!("{k}={v}\r\n"));
-         }
--        let dir = path
--            .parent()
--            .filter(|dir| !dir.as_os_str().is_empty())
--            .unwrap_or(Path::new("."));
-+        let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
-         std::fs::create_dir_all(dir)?;
--        // Publish only after the complete settings file has been written.
-+        // Published only once the whole file is written.
-         let mut pending = tempfile::NamedTempFile::new_in(dir)?;
-         pending.write_all(text.as_bytes())?;
-         pending.as_file().sync_all()?;
-@@ -2046,6 +2423,26 @@ impl Menu {
+@@ -2231,8 +2643,28 @@ impl Menu {
      /// hand), with the command this process was started with (a save import, which must not
      /// leave the game running; the settings' restarts keep asking for the launcher).
      fn restart_as(&mut self, then: Then, own_command: bool) {
+-        let quoted = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "''"));
+-        let (play, args) = match std::env::var_os("DARNER_MENU_PLAY") {
 +        // Started by a launcher that starts the game again itself (VI-Launcher passes
 +        // `--set DARNER_RESTART_EXIT=1`): this run ends with a code that asks for it, 75 (76 with a
 +        // preload first, 77 with the shader cache cleared first); no console window comes up.
@@ -2866,10 +2975,12 @@ index 3a8be133..804e5187 100644
 +            }
 +            std::process::exit(code as i32);
 +        }
-         let quoted = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "''"));
-         let (play, args) = match std::env::var_os("DARNER_MENU_PLAY") {
++        let quoted = |s: &std::ffi::OsStr| format!("'{}'", s.to_string_lossy().replace('\'', "''"));
++        let (play, args) = match std::env::var_os("DARNER_MENU_PLAY") {
              // By its variable, not its text: PowerShell also reads typographic quotes as quotes,
-@@ -2224,494 +2621,639 @@ impl Menu {
+             // and a launcher's path with one broke the quoted command (#563).
+             Some(_) => ("$env:DARNER_MENU_PLAY".to_owned(), get("DARNER_MENU_ARGS")),
+@@ -2409,378 +2841,85 @@ impl Menu {
          }
      }
  
@@ -2887,92 +2998,7 @@ index 3a8be133..804e5187 100644
 -
 -    /// Queries the foreground window cursor and maps it to swap-chain coordinates `(bx, by)`.
 -    fn cursor(&self) -> Option<(u32, u32)> {
--        let (width, height) = self.backbuffer;
--        if width == 0 || height == 0 {
--            return None;
-+    /// A frame was presented: the keys, clicks and pad buttons since the last one, and the
-+    /// pointer over our window `hwnd`.
-+    pub(super) fn frame(&mut self, hwnd: HWND) {
-+        self.warmup();
-+        let (pressed, generation) = {
-+            let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
-+            (std::mem::take(&mut *keys), PAD_GENERATION.load(Ordering::Relaxed))
-+        };
-+        let toggles = pressed.iter().filter(|key| matches!(key, MenuKey::Pad(VK_F1))).count();
-+        let wheel = crate::MENU_WHEEL.swap(0, Ordering::Relaxed);
-+        if Self::open() {
-+            // Pointing moves the focus, once the pointer moved (a pad's or the keys' focus stays
-+            // where it is while the mouse rests).
-+            if let Some(p) = self.point(hwnd)
-+                && self.pointer.is_none_or(|q| (q.0 - p.0).abs() + (q.1 - p.1).abs() > 0.5)
-+            {
-+                self.pointer = Some(p);
-+                let hit = self.hit(p);
-+                if hit != self.hover {
-+                    self.hover = hit;
-+                    self.follow(hit);
-+                    self.changed = true;
-+                }
-+            }
-+            if wheel != 0 {
-+                let by = if wheel > 0 { -1 } else { 1 };
-+                self.zone = Zone::List;
-+                for _ in 0..(wheel.unsigned_abs() / 120).max(1) {
-+                    self.move_pick(by);
-+                }
-+                self.changed = true;
-+            }
-         }
--        // SAFETY: plain window and cursor queries against the foreground window.
--        unsafe {
--            let hwnd = GetForegroundWindow();
--            if hwnd.0.is_null() {
--                return None;
-+        for event in pressed {
-+            let vk = match event {
-+                MenuKey::Keyboard(vk) => vk,
-+                // A pad's, unless it went away or lost the focus since (`settings_pad_key`).
-+                MenuKey::Pad(vk) if focused() && generation == PAD_GENERATION.load(Ordering::Acquire) => vk,
-+                MenuKey::Pad(_) => continue,
-+            };
-+            let open = Self::open();
-+            // Esc in the key bindings: a wait for a key ends, else back to the settings.
-+            if open
-+                && vk == VK_ESCAPE
-+                && let Some(b) = self.binds.as_mut()
-+            {
-+                if b.waiting.take().is_none() {
-+                    self.back();
-+                }
-+                self.note.clear();
-+                self.changed = true;
-+                continue;
-             }
--            let mut process = 0;
--            GetWindowThreadProcessId(hwnd, Some(&mut process));
--            if process != std::process::id() {
--                return None;
-+            // Esc in the list of saves goes back to the settings.
-+            if open && self.picking && vk == VK_ESCAPE {
-+                self.back();
-+                self.changed = true;
-+                continue;
-             }
--            let mut pt = POINT::default();
--            if GetCursorPos(&mut pt).is_err() || !ScreenToClient(hwnd, &mut pt).as_bool() {
--                return None;
-+            if vk == VK_F1 || (open && vk == VK_ESCAPE) {
-+                self.show(!open && vk == VK_F1);
-+                continue;
-             }
--            let mut rect = RECT::default();
--            if GetClientRect(hwnd, &mut rect).is_err() {
--                return None;
-+            if !open {
-+                continue;
-             }
--            client_to_backbuffer(pt.x, pt.y, rect.right - rect.left, rect.bottom - rect.top, width, height)
--        }
+-        cursor_on(self.backbuffer)
 -    }
 -
 -    /// The box's measures in the picture the last draw had.
@@ -2994,7 +3020,14 @@ index 3a8be133..804e5187 100644
 -        let Some(pos) = cursor else {
 -            self.last_cursor = None;
 -            return None;
--        };
++    /// A frame was presented: the keys, clicks and pad buttons since the last one, and the
++    /// pointer over our window `hwnd`.
++    pub(super) fn frame(&mut self, hwnd: HWND) {
++        self.warmup();
++        let (pressed, generation) = {
++            let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
++            (std::mem::take(&mut *keys), PAD_GENERATION.load(Ordering::Relaxed))
+         };
 -        let hit = self.hit_test(pos);
 -        if self.last_cursor != Some(pos) {
 -            self.last_cursor = Some(pos);
@@ -3016,20 +3049,23 @@ index 3a8be133..804e5187 100644
 -                    if [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str()) {
 -                        self.note.clear();
 -                    }
-+            if vk == CLICK {
-+                if let Some(hit) = self.pointer.and_then(|p| self.hit(p)) {
-+                    self.click(hit);
++        let toggles = pressed.iter().filter(|key| matches!(key, MenuKey::Pad(VK_F1))).count();
++        let wheel = crate::MENU_WHEEL.swap(0, Ordering::Relaxed);
++        if Self::open() {
++            // Pointing moves the focus, once the pointer moved (a pad's or the keys' focus stays
++            // where it is while the mouse rests).
++            if let Some(p) = self.point(hwnd)
++                && self.pointer.is_none_or(|q| (q.0 - p.0).abs() + (q.1 - p.1).abs() > 0.5)
++            {
++                self.pointer = Some(p);
++                let hit = self.hit(p);
++                if hit != self.hover {
++                    self.hover = hit;
++                    self.follow(hit);
                      self.changed = true;
                  }
-+                continue;
-+            }
-+            // A key being bound takes the next key as its own (`hear_binding`).
-+            if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
-+                continue;
              }
-+            self.press(vk);
-+            self.changed = true;
-         }
+-        }
 -        hit
 -    }
 -
@@ -3042,24 +3078,360 @@ index 3a8be133..804e5187 100644
 -            self.note = CONFIRM_IMPORT.to_owned();
 -        } else {
 -            self.import_save();
-+        if toggles != 0 {
-+            PAD_TOGGLES.fetch_sub(toggles, Ordering::Release);
-         }
-+        self.hear_binding();
-     }
- 
+-        }
+-    }
+-
 -    /// Runs Enter / Left-Click logic for main-menu action index `action` (`0..ACTIONS.len()`).
 -    fn activate_action(&mut self, action: usize, confirmed: bool) {
 -        match action {
 -            SAVE_RESTART => {
 -                if self.save() {
 -                    self.restart(Then::Play);
-+    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
+-                }
+-            }
+-            SAVE_NEXT => {
+-                self.save();
+-            }
+-            SAVE_QUIT => {
+-                if self.save() {
+-                    tracing::info!("settings menu: saved, closing the game");
+-                    // Ended at once, as a restart ends it (`restart_as` says why).
+-                    // SAFETY: this process, with nothing of its own left to save.
+-                    #[cfg(windows)]
+-                    unsafe {
+-                        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+-                        TerminateProcess(GetCurrentProcess(), 0);
+-                    }
+-                    std::process::exit(0);
+-                }
+-            }
+-            PRELOAD if !confirmed => self.note = CONFIRM_PRELOAD.to_owned(),
+-            PRELOAD => {
+-                if self.save() {
+-                    self.restart(Then::Preload);
+-                }
+-            }
+-            CLEAR if !confirmed => self.note = CONFIRM_CLEAR.to_owned(),
+-            CLEAR => {
+-                if self.save() {
+-                    self.restart(Then::ClearShaders);
++            if wheel != 0 {
++                let by = if wheel > 0 { -1 } else { 1 };
++                self.zone = Zone::List;
++                for _ in 0..(wheel.unsigned_abs() / 120).max(1) {
++                    self.move_pick(by);
+                 }
+-            }
+-            RESET => self.reset(),
+-            EXPORT => self.export_save(),
+-            IMPORT => {
+-                self.read_imports();
+-                self.import_at = 0;
+-                self.picking = true;
+-            }
+-            _ => self.close_menu(),
+-        }
+-    }
+-
+-    /// Handles a Left-Click at optional box hit `hit`.
+-    fn handle_left_click(&mut self, hit: Option<BoxHit>) {
+-        if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
+-            return;
+-        }
+-        let confirmed = [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str());
+-        if confirmed {
+-            self.note.clear();
+-        }
+-        let Some(hit) = hit else {
+-            if confirmed {
+                 self.changed = true;
+             }
+-            return;
+-        };
+-        let layout = self.layout();
+-        if self.picking {
+-            self.import_at = hit.row;
+-            self.activate_pick(confirmed);
+-        } else if let Some(b) = self.binds.as_mut() {
+-            b.at = hit.row;
+-            if hit.row == binds::ROWS.len() {
+-                self.binds = None;
+-                self.note.clear();
+-            } else if binds::ROWS.get(hit.row).is_some_and(|(name, _)| *name == binds::SENSITIVITY) {
+-                // Left of the value: down. On it or right of it: up.
+-                let step = if hit.x < layout.value_x { -1 } else { 1 };
+-                self.note = match b.sensitivity(step) {
+-                    Some(v) => format!("MOUSE SENSITIVITY: {v}"),
+-                    None => "COULD NOT SAVE BINDINGS.INI".to_owned(),
+-                };
+-            } else if let Some((_, label)) = binds::ROWS.get(hit.row) {
+-                b.listen();
+-                self.note = format!("PRESS A KEY OR MOUSE BUTTON: {label}").chars().take(COLUMNS as usize).collect();
+-            }
+-        } else if hit.row < ITEMS.len() {
+-            self.at = hit.row;
+-            if ITEMS[hit.row].var == BINDS {
+-                match binds::Binds::open() {
+-                    Some(b) => {
+-                        self.binds = Some(b);
+-                        self.note.clear();
+-                    }
+-                    None => BINDS_OFF.clone_into(&mut self.note),
+-                }
+-            } else {
+-                self.change_and_save(hit.row, setting_step(&layout, hit.x));
+-            }
+-        } else {
+-            self.at = hit.row;
+-            self.activate_action(hit.row - ITEMS.len(), confirmed);
+-        }
+-        self.changed = true;
+-    }
+-
+-    /// Handles a Right-Click while the menu is open (back from binds/picking, or close main menu).
+-    fn handle_right_click(&mut self) {
+-        if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
+-            return;
+-        }
+-        if self.binds.take().is_some() {
+-            self.note.clear();
+-            self.changed = true;
+-        } else if self.picking {
+-            self.picking = false;
+-            self.note.clear();
+-            self.changed = true;
+-        } else {
+-            self.close_menu();
+-        }
+-    }
+-
+-    /// Steps selection by `notches` wheel clicks (positive = up, negative = down).
+-    fn scroll(&mut self, notches: i32) {
+-        if notches == 0 || self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
+-            return;
+         }
+-        let dir = if notches > 0 { -1 } else { 1 };
+-        let count = notches.unsigned_abs().min(64);
+-        for _ in 0..count {
+-            if self.picking {
+-                let n = self.imports.len() + 1;
+-                self.import_at = (self.import_at as isize + dir).rem_euclid(n as isize) as usize;
+-            } else if let Some(b) = self.binds.as_mut() {
+-                let n = binds::ROWS.len() + 1;
+-                b.at = (b.at as isize + dir).rem_euclid(n as isize) as usize;
+-            } else {
+-                self.at = self.step(dir);
+-            }
+-        }
+-        if [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str()) {
+-            self.note.clear();
+-        }
+-        self.changed = true;
+-    }
+-
+-    /// A frame was presented: the keys, mouse clicks, cursor hover, and wheel notches since the last one.
+-    pub(super) fn frame(&mut self) {
+-        self.warmup();
+-        let (pressed, generation) = {
+-            let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
+-            (std::mem::take(&mut *keys), PAD_GENERATION.load(Ordering::Relaxed))
+-        };
+-        let was_open = Self::open();
+-        if !was_open && pressed.is_empty() {
+-            return;
+-        }
+-        let toggles = pressed.iter().filter(|key| matches!(key, MenuKey::Pad(VK_F1))).count();
+-        let cursor = if was_open { self.cursor() } else { None };
+-        let mut pending_hit = if was_open { self.handle_hover(cursor) } else { None };
+         for event in pressed {
+             let vk = match event {
+                 MenuKey::Keyboard(vk) => vk,
++                // A pad's, unless it went away or lost the focus since (`settings_pad_key`).
+                 MenuKey::Pad(vk) if focused() && generation == PAD_GENERATION.load(Ordering::Acquire) => vk,
+                 MenuKey::Pad(_) => continue,
+             };
+             let open = Self::open();
+             // Esc in the key bindings: a wait for a key ends, else back to the settings.
+-            if open && vk == VK_ESCAPE && let Some(b) = self.binds.as_mut() {
++            if open
++                && vk == VK_ESCAPE
++                && let Some(b) = self.binds.as_mut()
++            {
+                 if b.waiting.take().is_none() {
+-                    self.binds = None;
++                    self.back();
+                 }
+                 self.note.clear();
+                 self.changed = true;
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+                 continue;
+             }
+             // Esc in the list of saves goes back to the settings.
+             if open && self.picking && vk == VK_ESCAPE {
+-                self.picking = false;
+-                self.note.clear();
++                self.back();
+                 self.changed = true;
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+                 continue;
+             }
+             if vk == VK_F1 || (open && vk == VK_ESCAPE) {
+-                if !open && vk == VK_F1 {
+-                    crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
+-                    crate::SETTINGS_MENU_WHEEL.store(0, Ordering::Relaxed);
+-                    self.note.clear();
+-                    self.picking = false;
+-                    self.binds = None;
+-                    self.read_imports();
+-                    if let Some(i) = ITEMS.iter().position(|item| item.var == "DARNER_VEHICLE_AUTO_CENTER") {
+-                        self.values[i] = if get(ITEMS[i].var) == "1" { "1" } else { "" }.to_owned();
+-                    }
+-                    self.last_cursor = self.cursor();
+-                    self.changed = true;
+-                } else {
+-                    self.close_menu();
+-                }
+-                pending_hit = None;
++                self.show(!open && vk == VK_F1);
+                 continue;
+             }
+             if !open {
+                 continue;
+             }
+-            if vk == VK_LBUTTON {
+-                self.handle_left_click(pending_hit);
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+-                continue;
+-            }
+-            if vk == VK_RBUTTON {
+-                self.handle_right_click();
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+-                continue;
+-            }
+-            // Only an Enter right after the first one starts a preload, a clearing or an import
+-            // (any other key clears the note, so the line picked is the one the note is about).
+-            let confirmed = [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str());
+-            if confirmed {
+-                self.note.clear();
+-            }
+-            if self.picking {
+-                let n = self.imports.len() + 1;
+-                match vk {
+-                    VK_UP => self.import_at = (self.import_at + n - 1) % n,
+-                    VK_DOWN => self.import_at = (self.import_at + 1) % n,
+-                    VK_RETURN => self.activate_pick(confirmed),
+-                    _ => {}
++            if vk == CLICK {
++                if let Some(hit) = self.pointer.and_then(|p| self.hit(p)) {
++                    self.click(hit);
++                    self.changed = true;
+                 }
+-                self.changed = true;
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+                 continue;
+             }
+-            if let Some(b) = self.binds.as_mut() {
+-                let n = binds::ROWS.len() + 1;
+-                let sensitivity = binds::ROWS.get(b.at).is_some_and(|(name, _)| *name == binds::SENSITIVITY);
+-                if b.waiting.is_none() {
+-                    match vk {
+-                        VK_UP => b.at = (b.at + n - 1) % n,
+-                        VK_DOWN => b.at = (b.at + 1) % n,
+-                        VK_RETURN if b.at == binds::ROWS.len() => self.binds = None,
+-                        VK_LEFT | VK_RIGHT if sensitivity => {
+-                            self.note = match b.sensitivity(if vk == VK_LEFT { -1 } else { 1 }) {
+-                                Some(v) => format!("MOUSE SENSITIVITY: {v}"),
+-                                None => "COULD NOT SAVE BINDINGS.INI".to_owned(),
+-                            };
+-                        }
+-                        VK_RETURN if !sensitivity => {
+-                            let label = binds::ROWS[b.at].1;
+-                            b.listen();
+-                            self.note = format!("PRESS A KEY OR MOUSE BUTTON: {label}").chars().take(COLUMNS as usize).collect();
+-                        }
+-                        _ => {}
+-                    }
+-                }
+-                self.changed = true;
+-                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
++            // A key being bound takes the next key as its own (`hear_binding`).
++            if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
+                 continue;
+             }
+-            match vk {
+-                VK_UP | VK_DOWN => {
+-                    // A preset picked and left without Enter is dropped.
+-                    if self.preset_pick.take().is_some() {
+-                        self.note.clear();
+-                    }
+-                    self.at = self.step(if vk == VK_UP { -1 } else { 1 });
+-                }
+-                VK_LEFT if self.at < ITEMS.len() => self.change_and_save(self.at, -1),
+-                VK_RIGHT if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
+-                VK_RETURN if ITEMS.get(self.at).is_some_and(|i| i.var == BINDS) => match binds::Binds::open() {
+-                    Some(b) => {
+-                        self.binds = Some(b);
+-                        self.note.clear();
+-                    }
+-                    None => BINDS_OFF.clone_into(&mut self.note),
+-                },
+-                VK_RETURN if ITEMS.get(self.at).is_some_and(|i| i.var == PRESET) => {
+-                    if self.apply_picked_preset() {
+-                        self.save();
+-                        if self.value(PRESET) != "custom" {
+-                            PRESET_DONE.clone_into(&mut self.note);
+-                        }
+-                    }
+-                }
+-                VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
+-                VK_RETURN => self.activate_action(self.at - ITEMS.len(), confirmed),
+-                _ => {}
+-            }
++            self.press(vk);
+             self.changed = true;
+-            pending_hit = cursor.and_then(|pos| self.hit_test(pos));
+-        }
+-        if Self::open() {
+-            let notches = crate::take_settings_menu_wheel_notches();
+-            if notches != 0 {
+-                self.scroll(notches);
+-            }
+         }
+         if toggles != 0 {
+             PAD_TOGGLES.fetch_sub(toggles, Ordering::Release);
+@@ -2788,94 +2927,556 @@ impl Menu {
+         self.hear_binding();
+     }
+ 
+-    /// Records the copy of the box onto `back` (in the copy-destination state).
+     pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
+-        let pct = ui_scale(height);
+-        // The mouse is mapped by the picture's size (`Menu::cursor`, `Menu::hit_test`).
+-        self.backbuffer = (width, height);
+-        // A failed making of the buffers gives up on this picture only: a
+-        // resize (or a format change) tries again, so one transient
+-        // failure does not take the menu and the frame-rate line away for
+-        // the run.
+-        if self.failed && self.failed_at == Some((format, pct)) {
+-            return;
+-        }
+-        // Closed: the frame-rate line in the top left corner, if it is wanted and there is a rate.
+-        let open = Self::open();
+-        let line = if open { None } else { fps_line() };
+-        if !open && line.is_none() {
 +        if self.failed || width < 320 || height < 240 {
-+            return;
-+        }
-+        #[cfg(feature = "diagnostics")]
-+        let _ours = crate::replay::record::unrecorded();
+             return;
+         }
+-        // Our own copies are not part of a recorded frame (the recorder is in diagnostics builds and
+-        // in builds with the `record` feature).
+         #[cfg(any(feature = "diagnostics", feature = "record"))]
+         let _ours = crate::replay::record::unrecorded();
+-        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct) != (format, pct)) {
+-            std::mem::forget(self.buffers.take());
+-            self.buffers = Buffers::new(host, format, pct);
+-            self.failed = self.buffers.is_none();
+-            self.failed_at = self.failed.then_some((format, pct));
+-            self.changed = true;
 +        self.output = (width, height);
 +        let s = scale(height);
 +        let now = Instant::now();
@@ -3073,53 +3445,33 @@ index 3a8be133..804e5187 100644
 +                if self.card.is_none() {
 +                    self.failed = true;
 +                    return;
-                 }
++                }
 +                self.changed = true;
-             }
--            SAVE_NEXT => {
--                self.save();
++            }
 +            self.place = place;
 +            // Something moving on it: painted each frame, and once more when it stops.
 +            let moving = self.motion.painting(now);
 +            if moving || std::mem::replace(&mut self.was_moving, moving) {
 +                self.changed = true;
-             }
--            SAVE_QUIT => {
--                if self.save() {
--                    tracing::info!("settings menu: saved, closing the game");
--                    // Ended at once, as a restart ends it (`restart_as` says why).
--                    // SAFETY: this process, with nothing of its own left to save.
--                    #[cfg(windows)]
--                    unsafe {
--                        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
--                        TerminateProcess(GetCurrentProcess(), 0);
--                    }
--                    std::process::exit(0);
++            }
 +            if std::mem::take(&mut self.changed) {
 +                let canvas = self.paint_fitted(s, size);
 +                if let Some(card) = &mut self.card {
 +                    card.write(&canvas);
-                 }
++                }
 +                self.spare = Some(canvas);
-             }
--            PRELOAD if !confirmed => self.note = CONFIRM_PRELOAD.to_owned(),
--            PRELOAD => {
--                if self.save() {
--                    self.restart(Then::Preload);
--                }
++            }
 +            // Sliding: the same picture further right, past the edge at the end.
 +            let off = self.motion.slide.value(now) * (width - place.0) as f32;
 +            let at = (place.0 + off.round().max(0.0) as u32, place.1);
 +            if let Some(card) = &mut self.card {
 +                card.copy(&list.list, back, at, (width, height));
-             }
--            CLEAR if !confirmed => self.note = CONFIRM_CLEAR.to_owned(),
--            CLEAR => {
--                if self.save() {
--                    self.restart(Then::ClearShaders);
--                }
++            }
 +            return;
-+        }
+         }
+-        if self.painted != line {
+-            self.painted = line.clone();
+-            self.changed = true;
 +        let Some((fps, shown)) = fps_numbers() else { return };
 +        let size = ((260.0 * s).round() as u32, (30.0 * s).round() as u32);
 +        if self.pill.as_ref().is_none_or(|p| p.size != size || p.format() != format) {
@@ -3129,13 +3481,7 @@ index 3a8be133..804e5187 100644
 +            if self.pill.is_none() {
 +                self.failed = true;
 +                return;
-             }
--            RESET => self.reset(),
--            EXPORT => self.export_save(),
--            IMPORT => {
--                self.read_imports();
--                self.import_at = 0;
--                self.picking = true;
++            }
 +        }
 +        let right = hud_right().load(Ordering::Relaxed);
 +        let shows = (fps.round() as u32, shown.map(|v| v.round() as u32), right);
@@ -3144,23 +3490,20 @@ index 3a8be133..804e5187 100644
 +            let canvas = fps_pill(s, size, fps, shown, right);
 +            if let Some(p) = &mut self.pill {
 +                p.write(&canvas);
-             }
--            _ => self.close_menu(),
-+        }
++            }
+         }
+-        let layout = Layout::new(pct);
+-        // The whole box, or the frame-rate line's small one.
+-        let picture = if std::mem::take(&mut self.changed) {
+-            match &line {
+-                Some(line) => render_pill(line, &layout),
+-                None => render(&self.view(), &layout).map(|canvas| (canvas, (layout.width, layout.height))),
 +        if let Some(p) = &mut self.pill {
 +            let x = hud_x(right, size.0, width, (16.0 * s) as u32);
 +            p.copy(&list.list, back, (x, (14.0 * s) as u32), (width, height));
-         }
-     }
- 
--    /// Handles a Left-Click at optional box hit `hit`.
--    fn handle_left_click(&mut self, hit: Option<BoxHit>) {
--        if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
--            return;
--        }
--        let confirmed = [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str());
--        if confirmed {
--            self.note.clear();
++        }
++    }
++
 +    /// [`Menu::paint`] after the list is scrolled to keep the line picked in view.
 +    fn paint_fitted(&mut self, s: f32, size: (u32, u32)) -> Canvas {
 +        let l = layout(s, size.1 as f32);
@@ -3170,10 +3513,7 @@ index 3a8be133..804e5187 100644
 +            self.first = at;
 +        } else if at >= self.first + self.fits {
 +            self.first = at + 1 - self.fits;
-         }
--        let Some(hit) = hit else {
--            if confirmed {
--                self.changed = true;
++        }
 +        self.first = self.first.min(n.saturating_sub(self.fits));
 +        // Where the moving parts go: the focus to the line picked, the pill to the tab.
 +        let now = Instant::now();
@@ -3184,8 +3524,20 @@ index 3a8be133..804e5187 100644
 +                Some(ring) => ring.go(y, RING, now),
 +                None => self.motion.ring = Some(Tween::at(y)),
              }
--            return;
-+        } else {
+         } else {
+-            None
+-        };
+-        let Some(buffers) = &mut self.buffers else { return };
+-        if let Some((canvas, drawn)) = picture {
+-            buffers.write(&canvas, drawn);
+-        }
+-        // (Nothing to copy before the first picture is written.)
+-        let Some(drawn) = buffers.drawn else { return };
+-        // The whole box in the middle, or the frame-rate line's in the corner.
+-        let (x, y, w, h) = if line.is_some() {
+-            let (w, h) = (drawn.0.min(width), drawn.1.min(height));
+-            let margin = layout.pill().2;
+-            (hud_x(hud_right().load(Ordering::Relaxed), w, width, margin), margin.min(height - h), w, h)
 +            self.motion.ring = None;
 +        }
 +        if self.picking || self.binds.is_some() {
@@ -3245,38 +3597,16 @@ index 3a8be133..804e5187 100644
 +            tr("IMPORT SAVE")
 +        } else if self.binds.is_some() {
 +            tr("KEY BINDINGS")
-+        } else {
+         } else {
+-            layout.placed((width, height))
 +            tr("SETTINGS")
          };
--        let layout = self.layout();
--        if self.picking {
--            self.import_at = hit.row;
--            self.activate_pick(confirmed);
--        } else if let Some(b) = self.binds.as_mut() {
--            b.at = hit.row;
--            if hit.row == binds::ROWS.len() {
--                self.binds = None;
--                self.note.clear();
--            } else if binds::ROWS.get(hit.row).is_some_and(|(name, _)| *name == binds::SENSITIVITY) {
--                // Left of the value: down. On it or right of it: up.
--                let step = if hit.x < layout.value_x { -1 } else { 1 };
--                self.note = match b.sensitivity(step) {
--                    Some(v) => format!("MOUSE SENSITIVITY: {v}"),
--                    None => "COULD NOT SAVE BINDINGS.INI".to_owned(),
--                };
--            } else if let Some((_, label)) = binds::ROWS.get(hit.row) {
--                b.listen();
--                self.note = format!("PRESS A KEY OR MOUSE BUTTON: {label}").chars().take(COLUMNS as usize).collect();
--            }
--        } else if hit.row < ITEMS.len() {
--            self.at = hit.row;
--            if ITEMS[hit.row].var == BINDS {
--                match binds::Binds::open() {
--                    Some(b) => {
--                        self.binds = Some(b);
--                        self.note.clear();
--                    }
--                    None => BINDS_OFF.clone_into(&mut self.note),
+-        let list = &list.list;
+-        // SAFETY: an open list and live resources; the box lies within both.
+-        unsafe {
+-            if std::mem::take(&mut buffers.fresh) {
+-                if std::mem::replace(&mut buffers.used, true) {
+-                    crate::barstat::rb(list, &[transition(&buffers.card, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST)]);
 +        let tx = pad + badge + 14.0 * s;
 +        c.text(tx, top + 2.0 * s, &title, Font::light(28.0 * s), white);
 +
@@ -3301,7 +3631,18 @@ index 3a8be133..804e5187 100644
 +                if t != self.tab && self.hover == Some(Hit::Tab(t)) {
 +                    c.round_rect(x, ty, tw, th, th / 2.0, Fill::Solid(tint(0.09)));
                  }
-+            }
+-                list.CopyResource(&buffers.card, &buffers.uploads[buffers.turn].0);
+-                crate::barstat::rb(list, &[transition(&buffers.card, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
+             }
+-            let from = D3D12_TEXTURE_COPY_LOCATION {
+-                pResource: std::mem::transmute_copy(&buffers.card),
+-                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+-                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+-                        Offset: 0,
+-                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: buffers.width, Height: buffers.height, Depth: 1, RowPitch: buffers.pitch },
+-                    },
+-                },
 +            c.round_rect(px, ty, pw, th, th / 2.0, Fill::Solid(white));
 +            if self.zone == Zone::Tabs {
 +                let o = 4.0 * s;
@@ -3373,8 +3714,7 @@ index 3a8be133..804e5187 100644
 +                colour::pink()
 +            } else if bad(&self.note) {
 +                colour::warn()
-             } else {
--                self.change_and_save(hit.row, setting_step(&layout, hit.x));
++            } else {
 +                colour::good()
 +            };
 +            lines.extend(skin::wrap(&tr_note(&self.note), strong, width).into_iter().map(|t| (t, colour, strong)));
@@ -3386,53 +3726,19 @@ index 3a8be133..804e5187 100644
 +            let text = tr_about(&about);
 +            if !text.is_empty() {
 +                lines.extend(skin::wrap(&text, small, width).into_iter().map(|t| (t, colour::dim(), small)));
-             }
--        } else {
--            self.at = hit.row;
--            self.activate_action(hit.row - ITEMS.len(), confirmed);
-         }
--        self.changed = true;
--    }
--
--    /// Handles a Right-Click while the menu is open (back from binds/picking, or close main menu).
--    fn handle_right_click(&mut self) {
--        if self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
--            return;
++            }
++        }
 +        if !sub && self.zone == Zone::List && self.at < ITEMS.len() && ITEMS[self.at].var != BINDS {
 +            // Last, where there is room for it: when a change takes effect.
 +            let says = if live(&ITEMS[self.at]) { "CHANGES APPLY AT ONCE AND ARE SAVED" } else { "SAVED AT ONCE, APPLIES AFTER A RESTART" };
 +            lines.push((tr(says), colour::faint(), small));
-         }
--        if self.binds.take().is_some() {
--            self.note.clear();
--            self.changed = true;
--        } else if self.picking {
--            self.picking = false;
--            self.note.clear();
--            self.changed = true;
--        } else {
--            self.close_menu();
++        }
 +        let line_h = 19.0 * s;
 +        let fit_lines = ((ah - 14.0 * s) / line_h).floor().max(1.0) as usize;
 +        for (k, (text, colour, font)) in lines.iter().take(fit_lines).enumerate() {
 +            c.text(pad, ay + 9.0 * s + k as f32 * line_h, text, *font, *colour);
-         }
--    }
- 
--    /// Steps selection by `notches` wheel clicks (positive = up, negative = down).
--    fn scroll(&mut self, notches: i32) {
--        if notches == 0 || self.binds.as_ref().is_some_and(|b| b.waiting.is_some()) {
--            return;
--        }
--        let dir = if notches > 0 { -1 } else { 1 };
--        let count = notches.unsigned_abs().min(64);
--        for _ in 0..count {
--            if self.picking {
--                let n = self.imports.len() + 1;
--                self.import_at = (self.import_at as isize + dir).rem_euclid(n as isize) as usize;
--            } else if let Some(b) = self.binds.as_mut() {
--                let n = binds::ROWS.len() + 1;
--                b.at = (b.at as isize + dir).rem_euclid(n as isize) as usize;
++        }
++
 +        // The buttons.
 +        let (by, bh, gap) = (l.footer + 6.0 * s, 50.0 * s, 10.0 * s);
 +        let labels: Vec<(String, bool)> = if sub {
@@ -3459,11 +3765,10 @@ index 3a8be133..804e5187 100644
 +            let lit = *primary && (focused || hot);
 +            if *primary {
 +                c.round_rect(x, by, bw, bh, bh / 2.0, Fill::Solid(if lit { colour::ps_cyan() } else { white }));
-             } else {
--                self.at = self.step(dir);
++            } else {
 +                c.round_rect(x, by, bw, bh, bh / 2.0, Fill::Down(tint(if hot || focused { 0.24 } else { 0.14 }), tint(if hot || focused { 0.14 } else { 0.07 })));
 +                c.round_stroke(x, by, bw, bh, bh / 2.0, s.max(1.0), Fill::Down(tint(0.30), tint(0.06)));
-             }
++            }
 +            if focused {
 +                c.round_stroke(x, by, bw, bh, bh / 2.0, 2.0 * s, Fill::Solid(white));
 +            }
@@ -3473,23 +3778,10 @@ index 3a8be133..804e5187 100644
 +            c.text(x + (bw - lw) / 2.0, by + (bh - lh) / 2.0, &text, f, if *primary && !lit { colour::ink() } else { white });
 +            hits.push(((x, by, bw, bh), Hit::Button(b)));
 +            x += bw + gap;
-         }
--        if [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str()) {
--            self.note.clear();
--        }
--        self.changed = true;
++        }
 +        hits
-     }
- 
--    /// A frame was presented: the keys, mouse clicks, cursor hover, and wheel notches since the last one.
--    pub(super) fn frame(&mut self) {
--        self.warmup();
--        let (pressed, generation) = {
--            let mut keys = MENU_KEYS.lock().unwrap_or_else(|e| e.into_inner());
--            (std::mem::take(&mut *keys), PAD_GENERATION.load(Ordering::Relaxed))
--        };
--        let was_open = Self::open();
--        if !was_open && pressed.is_empty() {
++    }
++
 +    /// Line `row` of the list (a setting, an action, a key binding or a save): its name at
 +    /// `left`, what it holds at `right`, centred on `mid`.
 +    fn paint_row(&self, c: &mut Canvas, hits: &mut Vec<(Area, Hit)>, s: f32, row: usize, (left, mid, right): (f32, f32, f32), now: Instant) {
@@ -3499,152 +3791,17 @@ index 3a8be133..804e5187 100644
 +        if self.picking {
 +            let label = self.imports.get(row).map_or(back, |n| n.trim_end_matches(".zip").to_owned());
 +            middle(c, left, mid, &skin::fit(&label, label_font, right - left), label_font, white);
-             return;
-         }
--        let toggles = pressed.iter().filter(|key| matches!(key, MenuKey::Pad(VK_F1))).count();
--        let cursor = if was_open { self.cursor() } else { None };
--        let mut pending_hit = if was_open { self.handle_hover(cursor) } else { None };
--        for event in pressed {
--            let vk = match event {
--                MenuKey::Keyboard(vk) => vk,
--                MenuKey::Pad(vk) if focused() && generation == PAD_GENERATION.load(Ordering::Acquire) => vk,
--                MenuKey::Pad(_) => continue,
++            return;
++        }
 +        if let Some(b) = &self.binds {
 +            let Some((name, label)) = binds::ROWS.get(row) else {
 +                middle(c, left, mid, &back, label_font, white);
 +                return;
              };
--            let open = Self::open();
--            // Esc in the key bindings: a wait for a key ends, else back to the settings.
--            if open && vk == VK_ESCAPE && let Some(b) = self.binds.as_mut() {
--                if b.waiting.take().is_none() {
--                    self.binds = None;
--                }
--                self.note.clear();
--                self.changed = true;
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            // Esc in the list of saves goes back to the settings.
--            if open && self.picking && vk == VK_ESCAPE {
--                self.picking = false;
--                self.note.clear();
--                self.changed = true;
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            if vk == VK_F1 || (open && vk == VK_ESCAPE) {
--                if !open && vk == VK_F1 {
--                    crate::SETTINGS_MENU_OPEN.store(true, Ordering::Relaxed);
--                    crate::SETTINGS_MENU_WHEEL.store(0, Ordering::Relaxed);
--                    self.note.clear();
--                    self.picking = false;
--                    self.binds = None;
--                    self.read_imports();
--                    if let Some(i) = ITEMS.iter().position(|item| item.var == "DARNER_VEHICLE_AUTO_CENTER") {
--                        self.values[i] = if get(ITEMS[i].var) == "1" { "1" } else { "" }.to_owned();
--                    }
--                    self.last_cursor = self.cursor();
--                    self.changed = true;
--                } else {
--                    self.close_menu();
--                }
--                pending_hit = None;
--                continue;
--            }
--            if !open {
--                continue;
--            }
--            if vk == VK_LBUTTON {
--                self.handle_left_click(pending_hit);
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            if vk == VK_RBUTTON {
--                self.handle_right_click();
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            // Only an Enter right after the first one starts a preload, a clearing or an import
--            // (any other key clears the note, so the line picked is the one the note is about).
--            let confirmed = [CONFIRM_PRELOAD, CONFIRM_CLEAR, CONFIRM_IMPORT].contains(&self.note.as_str());
--            if confirmed {
--                self.note.clear();
--            }
--            if self.picking {
--                let n = self.imports.len() + 1;
--                match vk {
--                    VK_UP => self.import_at = (self.import_at + n - 1) % n,
--                    VK_DOWN => self.import_at = (self.import_at + 1) % n,
--                    VK_RETURN => self.activate_pick(confirmed),
--                    _ => {}
--                }
--                self.changed = true;
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            if let Some(b) = self.binds.as_mut() {
--                let n = binds::ROWS.len() + 1;
--                let sensitivity = binds::ROWS.get(b.at).is_some_and(|(name, _)| *name == binds::SENSITIVITY);
--                if b.waiting.is_none() {
--                    match vk {
--                        VK_UP => b.at = (b.at + n - 1) % n,
--                        VK_DOWN => b.at = (b.at + 1) % n,
--                        VK_RETURN if b.at == binds::ROWS.len() => self.binds = None,
--                        VK_LEFT | VK_RIGHT if sensitivity => {
--                            self.note = match b.sensitivity(if vk == VK_LEFT { -1 } else { 1 }) {
--                                Some(v) => format!("MOUSE SENSITIVITY: {v}"),
--                                None => "COULD NOT SAVE BINDINGS.INI".to_owned(),
--                            };
--                        }
--                        VK_RETURN if !sensitivity => {
--                            let label = binds::ROWS[b.at].1;
--                            b.listen();
--                            self.note = format!("PRESS A KEY OR MOUSE BUTTON: {label}").chars().take(COLUMNS as usize).collect();
--                        }
--                        _ => {}
--                    }
--                }
--                self.changed = true;
--                pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--                continue;
--            }
--            match vk {
--                VK_UP | VK_DOWN => {
--                    // A preset picked and left without Enter is dropped.
--                    if self.preset_pick.take().is_some() {
--                        self.note.clear();
--                    }
--                    self.at = self.step(if vk == VK_UP { -1 } else { 1 });
--                }
--                VK_LEFT if self.at < ITEMS.len() => self.change_and_save(self.at, -1),
--                VK_RIGHT if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
--                VK_RETURN if ITEMS.get(self.at).is_some_and(|i| i.var == BINDS) => match binds::Binds::open() {
--                    Some(b) => {
--                        self.binds = Some(b);
--                        self.note.clear();
--                    }
--                    None => BINDS_OFF.clone_into(&mut self.note),
--                },
--                VK_RETURN if ITEMS.get(self.at).is_some_and(|i| i.var == PRESET) => {
--                    if self.apply_picked_preset() {
--                        self.save();
--                        if self.value(PRESET) != "custom" {
--                            PRESET_DONE.clone_into(&mut self.note);
--                        }
--                    }
--                }
--                VK_RETURN if self.at < ITEMS.len() => self.change_and_save(self.at, 1),
--                VK_RETURN => self.activate_action(self.at - ITEMS.len(), confirmed),
--                _ => {}
--            }
--            self.changed = true;
--            pending_hit = cursor.and_then(|pos| self.hit_test(pos));
--        }
--        if Self::open() {
--            let notches = crate::take_settings_menu_wheel_notches();
--            if notches != 0 {
--                self.scroll(notches);
+-            let to = D3D12_TEXTURE_COPY_LOCATION {
+-                pResource: std::mem::transmute_copy(back),
+-                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
 +            middle(c, left, mid, &skin::fit(&tr(label), label_font, (right - left) * 0.6), label_font, white);
 +            let waiting = b.at == row && b.waiting.is_some();
 +            let value = b.value(name);
@@ -3653,30 +3810,9 @@ index 3a8be133..804e5187 100644
 +                stepper(c, hits, s, row, &value, (mid, right));
 +            } else {
 +                chip(c, s, &value, (mid, right), if waiting { colour::pink() } else { white });
-             }
--        }
--        if toggles != 0 {
--            PAD_TOGGLES.fetch_sub(toggles, Ordering::Release);
--        }
--        self.hear_binding();
--    }
--
--    /// Records the copy of the box onto `back` (in the copy-destination state).
--    pub(super) fn draw(&mut self, host: &Host, list: &HostList, back: &ID3D12Resource, (width, height): (u32, u32), format: DXGI_FORMAT) {
--        let pct = ui_scale(height);
--        // The mouse is mapped by the picture's size (`Menu::cursor`, `Menu::hit_test`).
--        self.backbuffer = (width, height);
--        // A failed making of the buffers gives up on this picture only: a
--        // resize (or a format change) tries again, so one transient
--        // failure does not take the menu and the frame-rate line away for
--        // the run.
--        if self.failed && self.failed_at == Some((format, pct)) {
-             return;
-         }
--        // Closed: the frame-rate line in the top left corner, if it is wanted and there is a rate.
--        let open = Self::open();
--        let line = if open { None } else { fps_line() };
--        if !open && line.is_none() {
++            }
++            return;
++        }
 +        let Some(item) = ITEMS.get(row) else {
 +            // An action (SYSTEM).
 +            let a = row - ITEMS.len();
@@ -3685,7 +3821,7 @@ index 3a8be133..804e5187 100644
 +            let arrow = Font::semibold(18.0 * s);
 +            let (_, ah) = skin::measure("›", arrow);
 +            c.text_right(right, mid - ah / 2.0, "›", arrow, colour::faint());
-             return;
++            return;
 +        };
 +        let value = &self.values[row];
 +        let label_w = middle(c, left, mid, &skin::fit(&label(item), label_font, (right - left) * 0.56), label_font, white);
@@ -3693,16 +3829,7 @@ index 3a8be133..804e5187 100644
 +        if *value != self.started[row] {
 +            c.circle(x + 3.5 * s, mid, 3.5 * s, Fill::Solid(colour::pink()));
 +            x += 15.0 * s;
-         }
--        // Our own copies are not part of a recorded frame (the recorder is in diagnostics builds).
--        #[cfg(feature = "diagnostics")]
--        let _ours = crate::replay::record::unrecorded();
--        if self.buffers.as_ref().is_none_or(|b| (b.format, b.pct) != (format, pct)) {
--            std::mem::forget(self.buffers.take());
--            self.buffers = Buffers::new(host, format, pct);
--            self.failed = self.buffers.is_none();
--            self.failed_at = self.failed.then_some((format, pct));
--            self.changed = true;
++        }
 +        if live(item) {
 +            let f = Font::semibold(11.0 * s);
 +            let tag = tr("LIVE");
@@ -3717,17 +3844,16 @@ index 3a8be133..804e5187 100644
 +            let (_, th) = skin::measure(&text, f);
 +            c.text_right(right, mid - th / 2.0, &text, f, colour::dim());
 +            return;
-         }
--        if self.painted != line {
--            self.painted = line.clone();
--            self.changed = true;
++        }
 +        if toggle(item) {
 +            let on = shown_value(item, value) == "ON";
 +            // 0 off, 1 on; between while the knob goes over.
 +            let t = match self.motion.knob {
 +                Some((r, knob)) if r == row => knob.value(now).clamp(0.0, 1.0),
 +                _ => f32::from(u8::from(on)),
-+            };
+             };
+-            let part = D3D12_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };
+-            list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));
 +            let (tw, th) = (46.0 * s, 26.0 * s);
 +            let tx = right - tw;
 +            c.round_rect(tx, mid - th / 2.0, tw, th, th / 2.0, Fill::Solid(tint(0.20)));
@@ -3740,36 +3866,14 @@ index 3a8be133..804e5187 100644
 +            c.circle(tx + th / 2.0 + (tw - th) * t, mid, knob, Fill::Solid(white));
 +            return;
          }
--        let layout = Layout::new(pct);
--        // The whole box, or the frame-rate line's small one.
--        let picture = if std::mem::take(&mut self.changed) {
--            match &line {
--                Some(line) => render_pill(line, &layout),
--                None => render(&self.view(), &layout).map(|canvas| (canvas, (layout.width, layout.height))),
--            }
--        } else {
--            None
 +        let shown = match self.preset_pick.as_ref().filter(|_| item.var == PRESET) {
 +            Some(pick) => format!("{} (Enter)", tr_value(&shown_value(item, pick))),
 +            None => tr_value(&shown_value(item, value)),
-         };
--        let Some(buffers) = &mut self.buffers else { return };
--        if let Some((canvas, drawn)) = picture {
--            buffers.write(&canvas, drawn);
--        }
--        // (Nothing to copy before the first picture is written.)
--        let Some(drawn) = buffers.drawn else { return };
--        // The whole box in the middle, or the frame-rate line's in the corner.
--        let (x, y, w, h) = if line.is_some() {
--            let (w, h) = (drawn.0.min(width), drawn.1.min(height));
--            let margin = layout.pill().2;
--            (hud_x(hud_right().load(Ordering::Relaxed), w, width, margin), margin.min(height - h), w, h)
--        } else {
--            layout.placed((width, height))
++        };
 +        stepper(c, hits, s, row, &shown, (mid, right));
-+    }
-+}
-+
+     }
+ }
+ 
 +fn tint(a: f32) -> Rgba {
 +    Rgba(1.0, 1.0, 1.0, a)
 +}
@@ -3886,37 +3990,14 @@ index 3a8be133..804e5187 100644
 +            (0..v.len())
 +                .map(|i| if i > 0 && i + 1 < v.len() && v[i - 1].is_ascii_digit() && v[i + 1].is_ascii_digit() && (v[i] == 'X' || v[i] == 'x') { '×' } else { v[i] })
 +                .collect()
-         };
--        let list = &list.list;
--        // SAFETY: an open list and live resources; the box lies within both.
--        unsafe {
--            if std::mem::take(&mut buffers.fresh) {
--                if std::mem::replace(&mut buffers.used, true) {
--                    crate::barstat::rb(list, &[transition(&buffers.card, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COPY_DEST)]);
--                }
--                list.CopyResource(&buffers.card, &buffers.uploads[buffers.turn].0);
--                crate::barstat::rb(list, &[transition(&buffers.card, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
--            }
--            let from = D3D12_TEXTURE_COPY_LOCATION {
--                pResource: std::mem::transmute_copy(&buffers.card),
--                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
--                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
--                    PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
--                        Offset: 0,
--                        Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: buffers.width, Height: buffers.height, Depth: 1, RowPitch: buffers.pitch },
--                    },
--                },
--            };
--            let to = D3D12_TEXTURE_COPY_LOCATION {
--                pResource: std::mem::transmute_copy(back),
--                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
--                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
++        };
 +        format!("\"en\":{},\"ru\":{}", esc(&times(en)), esc(&times(ru_text)))
 +    };
 +    let file = settings_file().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
 +    let tabs: Vec<String> = TABS.iter().enumerate().map(|(i, t)| format!("{{\"id\":{i},{}}}", both(t))).collect();
 +    let items: Vec<String> = ITEMS
 +        .iter()
++        .filter(|item| item.var != HOME_ROW && item.var != CACHE_ROW)
 +        .map(|item| {
 +            let values: Vec<String> = item.values().iter().map(|(v, l)| format!("{{\"value\":{},{}}}", esc(v), value(l))).collect();
 +            let says = about_item(item.var);
@@ -3925,11 +4006,7 @@ index 3a8be133..804e5187 100644
 +                X_RES => ",\"only\":{\"DARNER_MENU_CONSOLE\":\"series-x\"}",
 +                S_RES => ",\"only\":{\"DARNER_MENU_CONSOLE\":\"series-s\"}",
 +                _ => "",
-             };
--            let part = D3D12_BOX { left: 0, top: 0, front: 0, right: w, bottom: h, back: 1 };
--            list.CopyTextureRegion(&to, x, y, 0, &from, Some(&part));
--        }
--    }
++            };
 +            format!(
 +                "{{\"var\":{},\"tab\":{},\"live\":{},\"toggle\":{},\"opens\":{},{},{about},\"values\":[{}]{only}}}",
 +                esc(item.var),
@@ -3943,10 +4020,12 @@ index 3a8be133..804e5187 100644
 +        })
 +        .collect();
 +    format!("{{\"version\":1,\"file\":{},\"tabs\":[{}],\"items\":[{}]}}", esc(&file), tabs.join(","), items.join(","))
- }
- 
++}
++
  /// The mouse and keyboard bindings (`bindings.ini`, F1's MOUSE AND KEYBOARD) as KEY BINDINGS
-@@ -2767,7 +3309,6 @@ mod binds {
+ /// edits them: a line's keys replaced by the one pressed, written at once.
+ /// The file a symlink at `path` names, so that replacing it keeps the link; `path` itself
+@@ -2950,7 +3551,6 @@ mod binds {
              Some(Binds { file, text, at: 0, waiting: None })
          }
  
@@ -3954,7 +4033,7 @@ index 3a8be133..804e5187 100644
          pub(super) fn of(text: &str) -> Binds {
              Binds { file: PathBuf::new(), text: text.to_owned(), at: 0, waiting: None }
          }
-@@ -2778,10 +3319,8 @@ mod binds {
+@@ -2961,10 +3561,8 @@ mod binds {
          }
  
          /// `name` set to `value` (its first line replaced, others of it dropped), written.
@@ -3966,8 +4045,8 @@ index 3a8be133..804e5187 100644
 +        /// the list showed a key the game did not use, and the next save wrote it.
          pub(super) fn set(&mut self, name: &str, value: &str) -> bool {
              let text = with(&self.text, name, value);
-             let written = std::fs::write(&self.file, &text).is_ok();
-@@ -2809,11 +3348,8 @@ mod binds {
+             let written = super::followed(&self.file).and_then(|file| super::write_whole(&file, text.as_bytes())).is_ok();
+@@ -2992,11 +3590,8 @@ mod binds {
          }
  
          /// [`Binds::heard`]'s rule, with `ours` (a window of ours is in front) and the keys held
@@ -3981,7 +4060,7 @@ index 3a8be133..804e5187 100644
          pub(super) fn heard_from(&mut self, ours: bool, held: impl FnOnce() -> [bool; 256]) -> Heard {
              let Some(was) = self.waiting.as_mut() else { return Heard::Nothing };
              if !ours {
-@@ -2913,161 +3449,389 @@ mod binds {
+@@ -3096,108 +3691,387 @@ mod binds {
  mod tests {
      use super::*;
  
@@ -4037,17 +4116,6 @@ index 3a8be133..804e5187 100644
 -        for about in [ABOUT_SAVE_RESTART, ABOUT_SAVE_NEXT, ABOUT_RESET, ABOUT_CLOSE] {
 -            about.iter().for_each(|l| fits(l));
 -        }
--    }
--
--    fn settings_test_menu() -> Menu {
--        let started = vec![String::new(); ITEMS.len()];
--        let mut values = started.clone();
--        values[0] = "1".to_owned();
--        Menu {
--            launched: started.clone(), started, values, at: 0, note: String::new(), changed: true, painted: None,
--            buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false,
--            binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None,
--        }
 +        menu.press(VK_DOWN);
 +        menu.press(VK_DOWN);
 +        film(&mut menu, "ring");
@@ -4093,54 +4161,26 @@ index 3a8be133..804e5187 100644
 +            canvas.encode_into(DXGI_FORMAT_B8G8R8A8_UNORM, pitch, &mut out);
 +        });
 +        eprintln!("card {size:?}: paint {paint:?}, to 8 bits {eight:?}, to half floats {half:?}");
-     }
- 
-     #[test]
--    fn failed_settings_replace_keeps_the_previous_file() {
--        use std::os::windows::fs::OpenOptionsExt;
--        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
--
++    }
++
++    #[test]
 +    fn a_mark_that_cannot_be_written_does_not_end_the_warm_up() {
-         let dir = tempfile::tempdir().unwrap();
--        let file = dir.path().join("darner-settings.txt");
--        let original = b"DARNER_EXTRA_SWITCH=keep\r\n";
--        std::fs::write(&file, original).unwrap();
--        // Allow ordinary writes. Deny deletion or replacement while this handle is open.
--        let shared = std::fs::OpenOptions::new()
--            .read(true)
--            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
--            .open(&file)
--            .unwrap();
--
--        let mut menu = settings_test_menu();
--        assert!(!menu.save_to(&file));
--        assert_eq!(menu.note, "COULD NOT SAVE THE SETTINGS FILE");
--        assert_ne!(menu.started[0], menu.values[0]);
--        assert_eq!(std::fs::read(&file).unwrap(), original);
--        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
--
--        drop(shared);
--        assert!(menu.save_to(&file));
--        assert_eq!(menu.started, menu.values);
--        let saved = std::fs::read_to_string(&file).unwrap();
--        assert!(saved.contains("DARNER_EXTRA_SWITCH=keep\r\n"));
--        assert!(saved.contains(&format!("{}=1\r\n", ITEMS[0].var)));
++        let dir = tempfile::tempdir().unwrap();
 +        let blocked = dir.path().join("a file");
 +        std::fs::write(&blocked, b"not a folder").unwrap();
 +        assert!(mark_written(&dir.path().join("warmed").join("mark")));
 +        assert!(!mark_written(&blocked.join("mark")));
      }
  
-     #[test]
--    fn failed_settings_read_keeps_the_previous_file() {
--        let dir = tempfile::tempdir().unwrap();
--        let file = dir.path().join("darner-settings.txt");
--        let original = [0xff];
--        std::fs::write(&file, original).unwrap();
--
--        let mut menu = settings_test_menu();
--        assert!(!menu.save_to(&file));
--        assert_eq!(std::fs::read(&file).unwrap(), original);
+-    fn settings_test_menu() -> Menu {
+-        let started = vec![String::new(); ITEMS.len()];
+-        let mut values = started.clone();
+-        values[0] = "1".to_owned();
+-        Menu {
+-            launched: started.clone(), started, values, at: 0, note: String::new(), changed: true, painted: None,
+-            buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false,
+-            binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None,
++    #[test]
 +    fn a_change_is_saved_at_once_however_the_game_was_started() {
 +        let home = std::env::temp_dir().join(format!("darner-menu-test-{}", std::process::id()));
 +        let _ = std::fs::remove_dir_all(&home);
@@ -4148,7 +4188,7 @@ index 3a8be133..804e5187 100644
 +        unsafe {
 +            std::env::remove_var("DARNER_MENU_FILE");
 +            std::env::set_var("DARNER_HOME", &home);
-+        }
+         }
 +        let mut menu = blank();
 +        let dlss = ITEMS.iter().position(|i| i.var == "DARNER_MENU_DLSS").expect("in the menu");
 +        menu.change_and_save(dlss, 1);
@@ -4165,18 +4205,9 @@ index 3a8be133..804e5187 100644
      }
  
      #[test]
--    fn reset_settings_reports_errors_and_accepts_missing_file() {
--        let dir = tempfile::tempdir().unwrap();
--        let file = dir.path().join("darner-settings.txt");
--        let mut menu = settings_test_menu();
--
--        menu.reset_at(&file);
--        assert_eq!(menu.note, "RESET. PLAY DEFAULTS AT THE NEXT START");
--
--        std::fs::write(&file, b"DARNER_TEST=1\r\n").unwrap();
--        menu.reset_at(&file);
--        assert_eq!(menu.note, "RESET. PLAY DEFAULTS AT THE NEXT START");
--        assert!(!file.exists());
+-    fn failed_settings_replace_keeps_the_previous_file() {
+-        use std::os::windows::fs::OpenOptionsExt;
+-        use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
 +    fn every_setting_is_on_one_tab_and_the_tabs_go_round() {
 +        let mut menu = blank();
 +        for console in ["series-x", "series-s"] {
@@ -4200,10 +4231,16 @@ index 3a8be133..804e5187 100644
 +        assert_eq!(menu.tab, 0);
 +    }
  
--        std::fs::create_dir(&file).unwrap();
--        menu.reset_at(&file);
--        assert_eq!(menu.note, "COULD NOT RESET THE SETTINGS FILE");
--        assert!(file.is_dir());
+-        let dir = tempfile::tempdir().unwrap();
+-        let file = dir.path().join("darner-settings.txt");
+-        let original = b"DARNER_EXTRA_SWITCH=keep\r\n";
+-        std::fs::write(&file, original).unwrap();
+-        // Allow ordinary writes. Deny deletion or replacement while this handle is open.
+-        let shared = std::fs::OpenOptions::new()
+-            .read(true)
+-            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+-            .open(&file)
+-            .unwrap();
 +    #[test]
 +    fn the_keys_move_between_the_tabs_the_list_and_the_buttons() {
 +        let mut menu = blank();
@@ -4231,22 +4268,22 @@ index 3a8be133..804e5187 100644
 +        menu.values[fps] = "1000".to_owned();
 +        menu.sideways(1);
 +        assert_eq!(menu.values[fps], "120");
-     }
++    }
  
-     #[test]
--    fn gray_shadow_lift_is_live_and_saved_as_a_percentage() {
--        struct Restore(Vec<(&'static str, Option<std::ffi::OsString>)>);
--        impl Drop for Restore {
--            fn drop(&mut self) {
--                for (key, value) in &self.0 {
--                    // SAFETY: restore the two variables changed by this Windows-only test.
--                    unsafe {
--                        match value {
--                            Some(value) => std::env::set_var(key, value),
--                            None => std::env::remove_var(key),
--                        }
--                    }
--                }
+-        let mut menu = settings_test_menu();
+-        assert!(!menu.save_to(&file));
+-        assert_eq!(menu.note, "COULD NOT SAVE THE SETTINGS FILE");
+-        assert_ne!(menu.started[0], menu.values[0]);
+-        assert_eq!(std::fs::read(&file).unwrap(), original);
+-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+-
+-        drop(shared);
+-        assert!(menu.save_to(&file));
+-        assert_eq!(menu.started, menu.values);
+-        let saved = std::fs::read_to_string(&file).unwrap();
+-        assert!(saved.contains("DARNER_EXTRA_SWITCH=keep\r\n"));
+-        assert!(saved.contains(&format!("{}=1\r\n", ITEMS[0].var)));
++    #[test]
 +    fn what_a_line_does_is_said_while_it_is_picked() {
 +        let mut menu = blank();
 +        let action = |a: usize| ITEMS.len() + a;
@@ -4268,7 +4305,7 @@ index 3a8be133..804e5187 100644
 +        for (i, item) in ITEMS.iter().enumerate() {
 +            if item.var == DLSS || item.var == FRAMEGEN {
 +                continue;
-             }
++            }
 +            menu.at = i;
 +            assert_eq!(menu.about(), Some(about_item(item.var)), "{}", item.var);
 +        }
@@ -4297,9 +4334,14 @@ index 3a8be133..804e5187 100644
 +        menu.change(fg, -1);
 +        assert!(menu.note.is_empty());
 +        assert_eq!(menu.about(), Some(about_item(FRAMEGEN)));
-+    }
-+
-+    #[test]
+     }
+ 
+     #[test]
+-    fn failed_settings_read_keeps_the_previous_file() {
+-        let dir = tempfile::tempdir().unwrap();
+-        let file = dir.path().join("darner-settings.txt");
+-        let original = [0xff];
+-        std::fs::write(&file, original).unwrap();
 +    fn the_picture_line_is_the_consoles() {
 +        let mut menu = blank();
 +        let at = |var: &str| ITEMS.iter().position(|i| i.var == var).expect("in the menu");
@@ -4331,7 +4373,10 @@ index 3a8be133..804e5187 100644
 +        menu.change(s, -1);
 +        assert_eq!((menu.values[s].as_str(), menu.values[dlss].as_str()), ("720", "off"));
 +    }
-+
+ 
+-        let mut menu = settings_test_menu();
+-        assert!(!menu.save_to(&file));
+-        assert_eq!(std::fs::read(&file).unwrap(), original);
 +    #[test]
 +    fn key_bindings_are_shown_and_written() {
 +        let text = "# keys\r\nSensitivity = 0.135\r\nRT = Mouse1\r\nY = F # car\r\nY = G\r\n";
@@ -4349,9 +4394,13 @@ index 3a8be133..804e5187 100644
 +        assert_eq!(menu.zone, Zone::List, "no tabs in the bindings");
 +        menu.press(VK_BACK);
 +        assert!(menu.binds.is_none());
-+    }
-+
-+    #[test]
+     }
+ 
+     #[test]
+-    fn reset_settings_reports_errors_and_accepts_missing_file() {
+-        let dir = tempfile::tempdir().unwrap();
+-        let file = dir.path().join("darner-settings.txt");
+-        let mut menu = settings_test_menu();
 +    fn values_cycle_both_ways() {
 +        let mut menu = Menu::with(ITEMS.iter().map(|i| i.values()[0].0.to_owned()).collect());
 +        // The first row that goes round (PRESETS stops at its ends).
@@ -4359,34 +4408,14 @@ index 3a8be133..804e5187 100644
 +        let n = ITEMS[k].values().len();
 +        for _ in 0..n {
 +            menu.change(k, 1);
-         }
--        // Declared before `_restore`: the variables are put back while it is still held.
--        let _env = SETTINGS_FILE_ENV.lock().unwrap_or_else(|e| e.into_inner());
--        let _restore = Restore(["DARNER_MENU_FILE", "DARNER_SHADOW_LIFT"].map(|key| (key, std::env::var_os(key))).into());
--        let dir = tempfile::tempdir().unwrap();
--        let file = dir.path().join("darner-settings.txt");
--        // SAFETY: the focused test runs serially; Windows serializes environment access.
--        unsafe {
--            std::env::set_var("DARNER_MENU_FILE", &file);
--            std::env::remove_var("DARNER_SHADOW_LIFT");
--        }
--        let row = ITEMS.iter().position(|i| i.var == "DARNER_SHADOW_LIFT").unwrap();
--        let values: Vec<String> = ITEMS.iter().map(|i| get(i.var)).collect();
--        let mut menu = Menu { started: values.clone(), launched: values.clone(), values, at: row, note: String::new(), changed: true, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None };
--        assert_eq!(shown_value(&ITEMS[row], ""), "0% (OFF)");
--        assert!(live(&ITEMS[row]));
--        for percent in 1..=10 {
--            menu.change_and_save(row, 1);
--            // The same value reader feeds every newly recorded composition.
--            assert!((crate::compose::shadow_lift() - percent as f32 * 0.03).abs() < 0.000001);
--            assert_eq!(menu.note, "SAVED. ON NOW");
--            let saved = std::fs::read_to_string(&file).unwrap();
--            assert!(saved.lines().any(|line| line == format!("DARNER_SHADOW_LIFT={}", menu.values[row])));
++        }
 +        assert_eq!(menu.values[k], ITEMS[k].values()[0].0);
 +        menu.change(k, -1);
 +        assert_eq!(menu.values[k], ITEMS[k].values()[n - 1].0);
 +    }
-+
+ 
+-        menu.reset_at(&file);
+-        assert_eq!(menu.note, "RESET. PLAY DEFAULTS AT THE NEXT START");
 +    /// A pad's presses come through the release's queue (`settings_pad_key`): LB and RB as
 +    /// the tab keys; a pad that goes away takes its unread presses with it.
 +    #[test]
@@ -4403,7 +4432,11 @@ index 3a8be133..804e5187 100644
 +        menu.press(VK_PRIOR);
 +        assert_eq!(menu.tab, 0);
 +    }
-+
+ 
+-        std::fs::write(&file, b"DARNER_TEST=1\r\n").unwrap();
+-        menu.reset_at(&file);
+-        assert_eq!(menu.note, "RESET. PLAY DEFAULTS AT THE NEXT START");
+-        assert!(!file.exists());
 +    #[test]
 +    fn words_come_in_both_languages() {
 +        assert_eq!(sentence("FRAME RATE CAP"), "Frame rate cap");
@@ -4414,27 +4447,20 @@ index 3a8be133..804e5187 100644
 +            for (_, label) in item.values() {
 +                assert!(ru(label).is_some() || label.chars().any(|c| c.is_ascii_digit()) || label.len() <= 4, "{label}");
 +            }
-         }
--        turn_to(&mut menu, "lighting");
--        assert!(menu.lines().iter().any(|line| line.contains("100% (MAX)") && line.contains("LIVE")));
--        menu.change_and_save(row, 1);
--        assert_eq!(crate::compose::shadow_lift(), 0.0);
--        assert!(std::fs::read_to_string(&file).unwrap().contains("DARNER_SHADOW_LIFT=0\r\n"));
--        menu.change_and_save(row, -1);
--        assert_eq!(crate::compose::shadow_lift(), 0.3);
++        }
 +        for label in ACTIONS.iter().chain(TABS.iter()).chain(binds::ROWS.iter().map(|(_, l)| l)) {
 +            assert!(ru(label).is_some() || label.len() <= 2, "{label}");
 +        }
 +        let json = items_json();
 +        assert!(json.contains("\"var\":\"DARNER_MNK\"") && json.contains("Мышь и клавиатура"), "{json}");
 +        assert!(json.contains("640×360 (мерцают руки)") && json.contains("\"about\":{\"en\":"), "{json}");
-     }
++    }
  
--    /// SHARPEN (NIS) is on the PICTURE page and live: each value sets what the next DLSS
--    /// upscaling reads (`crate::sharpen::strength`) and is saved at once; OFF is 0, and an
--    /// unset value shows as OFF.
-     #[test]
--    fn sharpen_is_live_saved_and_off_by_default() {
+-        std::fs::create_dir(&file).unwrap();
+-        menu.reset_at(&file);
+-        assert_eq!(menu.note, "COULD NOT RESET THE SETTINGS FILE");
+-        assert!(file.is_dir());
++    #[test]
 +    fn the_card_is_painted_and_pointing_and_clicking_work() {
 +        for lang in ["en", "ru"] {
 +            // SAFETY: a test-only variable.
@@ -4494,68 +4520,96 @@ index 3a8be133..804e5187 100644
 +        for action in ACTIONS {
 +            assert!(ru(action).is_some(), "{action} has no Russian name");
 +        }
-+    }
-+
+     }
+ 
 +    /// GRAY SHADOW LIFT changes the picture at once and is saved as the share of its most.
-+    #[test]
-+    fn gray_shadow_lift_is_live_and_saved_as_a_percentage() {
+     #[test]
+     fn gray_shadow_lift_is_live_and_saved_as_a_percentage() {
          struct Restore(Vec<(&'static str, Option<std::ffi::OsString>)>);
-         impl Drop for Restore {
-             fn drop(&mut self) {
-@@ -3080,52 +3844,39 @@ mod tests {
-                         }
-                     }
+@@ -3214,8 +4088,6 @@ mod tests {
                  }
--                crate::sharpen::set("0");
              }
          }
 -        // Declared before `_restore`: the variables are put back while it is still held.
--        let _env = test_env_lock();
--        let _restore = Restore(["DARNER_MENU_FILE", SHARPEN].map(|key| (key, std::env::var_os(key))).into());
-+        let _restore = Restore(["DARNER_MENU_FILE", "DARNER_SHADOW_LIFT"].map(|key| (key, std::env::var_os(key))).into());
+-        let _env = SETTINGS_FILE_ENV.lock().unwrap_or_else(|e| e.into_inner());
+         let _restore = Restore(["DARNER_MENU_FILE", "DARNER_SHADOW_LIFT"].map(|key| (key, std::env::var_os(key))).into());
          let dir = tempfile::tempdir().unwrap();
          let file = dir.path().join("darner-settings.txt");
--        // SAFETY: the variables are changed under the settings-file lock; Windows serializes environment access.
-+        // SAFETY: the focused test runs serially; Windows serializes environment access.
-         unsafe {
-             std::env::set_var("DARNER_MENU_FILE", &file);
--            std::env::remove_var(SHARPEN);
-+            std::env::remove_var("DARNER_SHADOW_LIFT");
+@@ -3225,8 +4097,8 @@ mod tests {
+             std::env::remove_var("DARNER_SHADOW_LIFT");
          }
+         let row = ITEMS.iter().position(|i| i.var == "DARNER_SHADOW_LIFT").unwrap();
+-        let values: Vec<String> = ITEMS.iter().map(|i| get(i.var)).collect();
+-        let mut menu = Menu { started: values.clone(), launched: values.clone(), values, at: row, note: String::new(), changed: true, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None };
++        let mut menu = Menu::with(ITEMS.iter().map(|i| get(i.var)).collect());
++        menu.at = row;
+         assert_eq!(shown_value(&ITEMS[row], ""), "0% (OFF)");
+         assert!(live(&ITEMS[row]));
+         for percent in 1..=10 {
+@@ -3237,8 +4109,7 @@ mod tests {
+             let saved = std::fs::read_to_string(&file).unwrap();
+             assert!(saved.lines().any(|line| line == format!("DARNER_SHADOW_LIFT={}", menu.values[row])));
+         }
+-        turn_to(&mut menu, "lighting");
+-        assert!(menu.lines().iter().any(|line| line.contains("100% (MAX)") && line.contains("LIVE")));
++        assert_eq!(shown_value(&ITEMS[row], &menu.values[row]), "100% (MAX)");
+         menu.change_and_save(row, 1);
+         assert_eq!(crate::compose::shadow_lift(), 0.0);
+         assert!(std::fs::read_to_string(&file).unwrap().contains("DARNER_SHADOW_LIFT=0\r\n"));
+@@ -3246,69 +4117,8 @@ mod tests {
+         assert_eq!(crate::compose::shadow_lift(), 0.3);
+     }
+ 
+-    /// SHARPEN (NIS) is on the PICTURE page and live: each value sets what the next DLSS
+-    /// upscaling reads (`crate::sharpen::strength`) and is saved at once; OFF is 0, and an
+-    /// unset value shows as OFF.
+-    #[test]
+-    fn sharpen_is_live_saved_and_off_by_default() {
+-        struct Restore(Vec<(&'static str, Option<std::ffi::OsString>)>);
+-        impl Drop for Restore {
+-            fn drop(&mut self) {
+-                for (key, value) in &self.0 {
+-                    // SAFETY: restore the two variables changed by this Windows-only test.
+-                    unsafe {
+-                        match value {
+-                            Some(value) => std::env::set_var(key, value),
+-                            None => std::env::remove_var(key),
+-                        }
+-                    }
+-                }
+-                crate::sharpen::set("0");
+-            }
+-        }
+-        // Declared before `_restore`: the variables are put back while it is still held.
+-        let _env = test_env_lock();
+-        let _restore = Restore(["DARNER_MENU_FILE", SHARPEN].map(|key| (key, std::env::var_os(key))).into());
+-        let dir = tempfile::tempdir().unwrap();
+-        let file = dir.path().join("darner-settings.txt");
+-        // SAFETY: the variables are changed under the settings-file lock; Windows serializes environment access.
+-        unsafe {
+-            std::env::set_var("DARNER_MENU_FILE", &file);
+-            std::env::remove_var(SHARPEN);
+-        }
 -        let row = ITEMS.iter().position(|i| i.var == SHARPEN).unwrap();
 -        assert_eq!(page_of(SHARPEN), "picture");
 -        assert_eq!(ITEMS[row].values()[0].0, "0", "the launcher starts with it off");
 -        assert_eq!(shown_value(&ITEMS[row], ""), "OFF");
-+        let row = ITEMS.iter().position(|i| i.var == "DARNER_SHADOW_LIFT").unwrap();
-+        let mut menu = Menu::with(ITEMS.iter().map(|i| get(i.var)).collect());
-+        menu.at = row;
-+        assert_eq!(shown_value(&ITEMS[row], ""), "0% (OFF)");
-         assert!(live(&ITEMS[row]));
+-        assert!(live(&ITEMS[row]));
 -        let values: Vec<String> = ITEMS.iter().map(|i| get(i.var)).collect();
 -        let mut menu = Menu { started: values.clone(), launched: values.clone(), values, at: row, note: String::new(), changed: true, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None };
 -        turn_to(&mut menu, "picture");
 -        assert!(menu.rows().contains(&row));
 -        for (value, expected) in [("0.2", 0.2), ("0.35", 0.35), ("0.5", 0.5), ("0.7", 0.7), ("1", 1.0), ("0", 0.0)] {
-+        for percent in 1..=10 {
-             menu.change_and_save(row, 1);
+-            menu.change_and_save(row, 1);
 -            assert_eq!(menu.values[row], value);
 -            assert_eq!(crate::sharpen::strength(), expected);
 -            assert_eq!(std::env::var(SHARPEN).as_deref(), Ok(value));
-+            // The same value reader feeds every newly recorded composition.
-+            assert!((crate::compose::shadow_lift() - percent as f32 * 0.03).abs() < 0.000001);
-             assert_eq!(menu.note, "SAVED. ON NOW");
-             let saved = std::fs::read_to_string(&file).unwrap();
+-            assert_eq!(menu.note, "SAVED. ON NOW");
+-            let saved = std::fs::read_to_string(&file).unwrap();
 -            assert!(saved.lines().any(|line| line == format!("{SHARPEN}={value}")), "{saved}");
-+            assert!(saved.lines().any(|line| line == format!("DARNER_SHADOW_LIFT={}", menu.values[row])));
-         }
-+        assert_eq!(shown_value(&ITEMS[row], &menu.values[row]), "100% (MAX)");
-+        menu.change_and_save(row, 1);
-+        assert_eq!(crate::compose::shadow_lift(), 0.0);
-+        assert!(std::fs::read_to_string(&file).unwrap().contains("DARNER_SHADOW_LIFT=0\r\n"));
-+        menu.change_and_save(row, -1);
-+        assert_eq!(crate::compose::shadow_lift(), 0.3);
-     }
- 
+-        }
+-    }
+-
 -    /// A mark that lands ends the warm-up; one that cannot (here, beside a
 -    /// file of the same name) does not: the launcher arms a new warm-up
 -    /// whenever no mark exists, and a restart without one would come back
@@ -4574,7 +4628,7 @@ index 3a8be133..804e5187 100644
      #[test]
      fn preload_restart_preserves_paths_and_working_directory() {
          // A successful menu restart exits its process. Only the child takes that path.
-@@ -3137,12 +3888,12 @@ mod tests {
+@@ -3320,12 +4130,12 @@ mod tests {
          }
  
          let tmp = tempfile::tempdir().unwrap();
@@ -4590,7 +4644,7 @@ index 3a8be133..804e5187 100644
          let result = tmp.path().join("result.txt");
          std::fs::write(original.join("launcher.txt"), "").unwrap();
          std::fs::write(
-@@ -3164,6 +3915,7 @@ mod tests {
+@@ -3347,6 +4157,7 @@ mod tests {
              .env("DARNER_MENU_ARGS", "-Exe $env:DARNER_MENU_EXE")
              .env("DARNER_MENU_CWD", original)
              .env_remove("DARNER_PRELOAD")
@@ -4598,7 +4652,7 @@ index 3a8be133..804e5187 100644
              .status()
              .unwrap();
          assert!(status.success(), "menu process exited with {status}");
-@@ -3172,443 +3924,55 @@ mod tests {
+@@ -3355,443 +4166,55 @@ mod tests {
              if let Ok(text) = std::fs::read_to_string(&result)
                  && text.ends_with('\n')
              {
@@ -4777,7 +4831,9 @@ index 3a8be133..804e5187 100644
 -        assert_eq!(&lines[lines.len() - 5..lines.len() - 2], about_item(FRAMEGEN));
 -    }
 -
--    #[test]
++    /// Started by VI-Launcher (`DARNER_RESTART_EXIT=1`), a restart ends the run with the code
++    /// that says what the next start does first: 75 the game, 76 a preload, 77 a clear.
+     #[test]
 -    fn the_picture_line_is_the_consoles() {
 -        let mut menu = Menu { values: ITEMS.iter().map(|_| String::new()).collect(), started: Vec::new(), launched: Vec::new(), at: 0, note: String::new(), changed: false, painted: None, buffers: None, failed: false, failed_at: None, imports: Vec::new(), import_at: 0, picking: false, binds: None, backbuffer: (0, 0), last_cursor: None, preset_pick: None };
 -        menu.started = menu.values.clone();
@@ -4946,9 +5002,7 @@ index 3a8be133..804e5187 100644
 -    /// `DARNER_MENU_SHOT=<folder>`: the menu's picture, page by page, as PPM files there, at
 -    /// the scale of a picture `DARNER_MENU_SHOT_HEIGHT` lines high (1080 without it); also
 -    /// the key bindings, the list of saves and the frame-rate line.
-+    /// Started by VI-Launcher (`DARNER_RESTART_EXIT=1`), a restart ends the run with the code
-+    /// that says what the next start does first: 75 the game, 76 a preload, 77 a clear.
-     #[test]
+-    #[test]
 -    #[ignore = "writes pictures; run with DARNER_MENU_SHOT"]
 -    fn menu_pictures() {
 -        let Some(dir) = std::env::var_os("DARNER_MENU_SHOT") else { return };
@@ -5068,7 +5122,7 @@ index 3a8be133..804e5187 100644
          unsafe {
              match prev {
                  Some(v) => std::env::set_var("DARNER_VEHICLE_AUTO_CENTER", v),
-@@ -3617,852 +3981,10 @@ mod tests {
+@@ -3800,852 +4223,10 @@ mod tests {
          }
      }
  
@@ -6822,7 +6876,7 @@ index 00000000..97d70f07
 +    }
 +}
 diff --git a/crates/darner-gpu/src/lib.rs b/crates/darner-gpu/src/lib.rs
-index 7d955484..3f5ea743 100644
+index 3ab54556..b32888f1 100644
 --- a/crates/darner-gpu/src/lib.rs
 +++ b/crates/darner-gpu/src/lib.rs
 @@ -99,10 +99,12 @@ pub enum SettingsPadMode {
