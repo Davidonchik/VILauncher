@@ -31,6 +31,8 @@ namespace VILauncher
             IEasingFunction ease = null, double delay = 0, Action done = null)
         {
             if (!Motion) ms = Math.Min(ms, 1);
+            // The glass follows whatever this moves, till it has stopped.
+            WakeFrost((Motion ? delay : 0) + ms);
             var a = new DoubleAnimation(to, TimeSpan.FromMilliseconds(Math.Max(1, ms)))
             {
                 EasingFunction = ease ?? EaseOut,
@@ -112,8 +114,16 @@ namespace VILauncher
 
         // ------------------------------------------------------------------ ambient motion
 
+        // The slow motions that never end: the blobs (no pictures) and the picture's zoom. They
+        // move at 30 frames a second (as slow as they are, no eye tells) and stop while the
+        // window is away (minimized, or hidden while the game plays) or they are not seen.
+        readonly List<AnimationClock> blobClocks = new List<AnimationClock>();
+        AnimationClock bgZoom;
+
         void StartAmbient()
         {
+            foreach (var c in blobClocks) c.Controller?.Stop();
+            blobClocks.Clear();
             var blobs = new[] { Blob1, Blob2, Blob3 };
             for (int i = 0; i < blobs.Length; i++)
             {
@@ -124,11 +134,35 @@ namespace VILauncher
                     t.BeginAnimation(TranslateTransform.YProperty, null);
                     continue;
                 }
-                t.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-90 + 40 * i, 120 - 30 * i, TimeSpan.FromSeconds(13 + i * 4))
-                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = EaseInOut });
-                t.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(60 - 20 * i, -70 + 25 * i, TimeSpan.FromSeconds(11 + i * 3))
-                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = EaseInOut });
+                Ambient(t, TranslateTransform.XProperty, new DoubleAnimation(-90 + 40 * i, 120 - 30 * i, TimeSpan.FromSeconds(13 + i * 4))
+                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = EaseInOut }, blobClocks);
+                Ambient(t, TranslateTransform.YProperty, new DoubleAnimation(60 - 20 * i, -70 + 25 * i, TimeSpan.FromSeconds(11 + i * 3))
+                { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = EaseInOut }, blobClocks);
             }
+            PauseAmbient();
+        }
+
+        static AnimationClock Ambient(IAnimatable target, DependencyProperty prop, DoubleAnimation a, List<AnimationClock> into = null)
+        {
+            Timeline.SetDesiredFrameRate(a, 30);
+            var clock = a.CreateClock();
+            target.ApplyAnimationClock(prop, clock);
+            into?.Add(clock);
+            return clock;
+        }
+
+        /// <summary>Stops the endless motions while nobody sees them, and starts them again.</summary>
+        void PauseAmbient()
+        {
+            var away = WindowState == WindowState.Minimized || !IsVisible;
+            void Set(AnimationClock c, bool pause)
+            {
+                if (c?.Controller == null) return;
+                if (pause && !c.IsPaused) c.Controller.Pause();
+                else if (!pause && c.IsPaused) c.Controller.Resume();
+            }
+            foreach (var c in blobClocks) Set(c, away || Aurora.Visibility != Visibility.Visible);
+            Set(bgZoom, away);
         }
 
         // ------------------------------------------------------------------ backgrounds
@@ -183,6 +217,7 @@ namespace VILauncher
             bgFiles = files;
             BgInfo.Text = folder + "   ·   " + files.Count;
             Aurora.Visibility = files.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+            PauseAmbient();
             if (files.Count > 0)
             {
                 slideIndex = new Random().Next(files.Count);
@@ -222,7 +257,9 @@ namespace VILauncher
                 var w = (int)Math.Min(2560, Math.Max(1600, SystemParameters.PrimaryScreenWidth * 1.25));
                 img = await Task.Run(() => Decode(file, w));
                 if (img == null) return;
-                if (bgCache.Count > 8) bgCache.Clear();
+                // Two at most: the one shown and the one going (a decoded picture is ~15 MB);
+                // one shown again is decoded again, off the window's thread.
+                if (bgCache.Count >= 2) bgCache.Clear();
                 bgCache[file] = img;
                 if (!string.Equals(file, bgShown, StringComparison.OrdinalIgnoreCase)) return;   // moved on meanwhile
             }
@@ -233,20 +270,31 @@ namespace VILauncher
             Panel.SetZIndex(show, 1);
             Panel.SetZIndex(hide, 0);
             Go(show, OpacityProperty, 1, 1100, 0, EaseInOut);
-            Go(hide, OpacityProperty, 0, 1400, null, EaseInOut, 200);
+            Go(hide, OpacityProperty, 0, 1400, null, EaseInOut, 200, () =>
+            {
+                // Gone: its picture and its zoom are let go.
+                if (Panel.GetZIndex(hide) != 0 || hide.Opacity > 0.01) return;
+                hide.Source = null;
+                if (hide.RenderTransform is ScaleTransform old && !old.IsFrozen)
+                {
+                    old.ApplyAnimationClock(ScaleTransform.ScaleXProperty, null);
+                    old.ApplyAnimationClock(ScaleTransform.ScaleYProperty, null);
+                }
+            });
             // a slow zoom while it is on screen
             var sc = show.RenderTransform as ScaleTransform;
             if (sc == null || sc.IsFrozen) { sc = new ScaleTransform(); show.RenderTransform = sc; }
             if (Motion)
             {
                 var zoom = new DoubleAnimation(1.02, 1.12, TimeSpan.FromSeconds(28)) { EasingFunction = EaseInOut, AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever };
-                sc.BeginAnimation(ScaleTransform.ScaleXProperty, zoom);
-                sc.BeginAnimation(ScaleTransform.ScaleYProperty, zoom);
+                bgZoom = Ambient(sc, ScaleTransform.ScaleXProperty, zoom);
+                sc.ApplyAnimationClock(ScaleTransform.ScaleYProperty, bgZoom);
+                PauseAmbient();
             }
             else
             {
-                sc.BeginAnimation(ScaleTransform.ScaleXProperty, null);
-                sc.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                sc.ApplyAnimationClock(ScaleTransform.ScaleXProperty, null);
+                sc.ApplyAnimationClock(ScaleTransform.ScaleYProperty, null);
                 sc.ScaleX = sc.ScaleY = 1.02;
             }
         }
@@ -270,10 +318,18 @@ namespace VILauncher
         // ------------------------------------------------------------------ glass
 
         VisualBrush frostBrush;
+        bool frostHooked;
+        DateTime frostUntil;
+        int frostQuiet;
+        // What the glass was last cut to: its parts, their opacity, the scene's size, the update card's part.
+        Rect[] frostRects = new Rect[0];
+        double frostOpacity = -1, prepOpacity = -1;
+        Rect frostView, prepRect;
 
         /// <summary>The picture behind the glass on the home screen, blurred: the scene drawn
-        /// again under a blur and cut, each frame, to the glass parts as they are then (coming
-        /// in, growing with the focus).</summary>
+        /// again under a blur and cut to the glass parts as they are (coming in, growing with the
+        /// focus). The cut is looked at each frame only while something may move it
+        /// (<see cref="WakeFrost"/>); held still, the window draws nothing more than it must.</summary>
         void InitFrost()
         {
             frostBrush = new VisualBrush(Scene) { ViewboxUnits = BrushMappingMode.Absolute, Stretch = Stretch.Fill };
@@ -281,6 +337,27 @@ namespace VILauncher
             FrostPrep.Fill = frostBrush;
             FrostHost.Clip = Geometry.Empty;
             FrostPrepHost.Clip = Geometry.Empty;
+            // Anything that moves or reshapes the cards: an animation (Go), the keys, the
+            // mouse, the pad, a new layout, the window's size or state.
+            PreviewMouseMove += (s, e) => WakeFrost(700);
+            PreviewMouseDown += (s, e) => WakeFrost(700);
+            PreviewMouseWheel += (s, e) => WakeFrost(700);
+            PreviewKeyDown += (s, e) => WakeFrost(700);
+            PreviewGotKeyboardFocus += (s, e) => WakeFrost(700);
+            Root.LayoutUpdated += (s, e) => WakeFrost(300);
+            SizeChanged += (s, e) => WakeFrost(500);
+            IsVisibleChanged += (s, e) => { WakeFrost(500); PauseAmbient(); };
+            WakeFrost(1000);
+        }
+
+        /// <summary>Has the glass followed the cards each frame for at least <paramref name="ms"/> more.</summary>
+        void WakeFrost(double ms)
+        {
+            var until = DateTime.UtcNow.AddMilliseconds(ms + 100);
+            if (until > frostUntil) frostUntil = until;
+            frostQuiet = 0;
+            if (frostHooked || frostBrush == null) return;
+            frostHooked = true;
             CompositionTarget.Rendering += UpdateFrost;
         }
 
@@ -296,10 +373,15 @@ namespace VILauncher
 
         void UpdateFrost(object sender, EventArgs e)
         {
-            if (WindowState == WindowState.Minimized || !IsVisible || frostBrush == null) return;
-            frostBrush.Viewbox = new Rect(0, 0, Math.Max(1, Scene.ActualWidth), Math.Max(1, Scene.ActualHeight));
+            if (WindowState == WindowState.Minimized || !IsVisible || frostBrush == null)
+            {
+                if (DateTime.UtcNow > frostUntil) SleepFrost();
+                return;
+            }
+            var view = new Rect(0, 0, Math.Max(1, Scene.ActualWidth), Math.Max(1, Scene.ActualHeight));
             var shown = PageHome.IsVisible && !LaunchOpen;
-            var shapes = new GeometryGroup();
+            var rects = new List<Rect>(4);
+            var grown = new List<double>(4);
             if (shown)
                 foreach (var part in GlassParts())
                 {
@@ -307,29 +389,59 @@ namespace VILauncher
                     Rect r;
                     try { r = part.TransformToAncestor(Root).TransformBounds(new Rect(part.RenderSize)); }
                     catch (InvalidOperationException) { continue; }
-                    var k = r.Width / Math.Max(1, part.ActualWidth);
-                    shapes.Children.Add(new RectangleGeometry(r, 20 * k, 20 * k));
+                    rects.Add(r);
+                    // The card's own corner, grown as the card is.
+                    grown.Add(r.Width / Math.Max(1, part.ActualWidth));
                 }
-            shapes.Freeze();
-            FrostHost.Clip = shapes;
             // Fading in and out with the cards (and the page, and the shell, around them).
-            FrostHost.Opacity = shown ? Quick.Opacity * PageHome.Opacity * Shell.Opacity : 0;
+            var opacity = shown ? Quick.Opacity * PageHome.Opacity * Shell.Opacity : 0;
 
             // The update's card has a glass of its own, as clear as the card is.
-            Geometry prep = Geometry.Empty;
+            var prep = Rect.Empty;
             if (shown && PrepPanel.IsVisible && PrepPanel.RenderSize.Width >= 1)
             {
-                try
-                {
-                    var r = PrepPanel.TransformToAncestor(Root).TransformBounds(new Rect(PrepPanel.RenderSize));
-                    var k = r.Width / Math.Max(1, PrepPanel.ActualWidth);
-                    prep = new RectangleGeometry(r, 18 * k, 18 * k);
-                    prep.Freeze();
-                }
+                try { prep = PrepPanel.TransformToAncestor(Root).TransformBounds(new Rect(PrepPanel.RenderSize)); }
                 catch (InvalidOperationException) { }
             }
-            FrostPrepHost.Clip = prep;
-            FrostPrepHost.Opacity = shown ? PrepPanel.Opacity * ActionRow.Opacity * PageHome.Opacity * Shell.Opacity : 0;
+            var prepOp = shown ? PrepPanel.Opacity * ActionRow.Opacity * PageHome.Opacity * Shell.Opacity : 0;
+
+            if (view == frostView && opacity == frostOpacity && prep == prepRect && prepOp == prepOpacity && rects.SequenceEqual(frostRects))
+            {
+                // Still for a few frames and nothing about to move: let the window rest.
+                if (++frostQuiet > 8 && DateTime.UtcNow > frostUntil) SleepFrost();
+                return;
+            }
+            frostQuiet = 0;
+            frostView = view;
+            frostOpacity = opacity;
+            prepRect = prep;
+            prepOpacity = prepOp;
+            frostRects = rects.ToArray();
+
+            frostBrush.Viewbox = view;
+            var shapes = new GeometryGroup();
+            for (int i = 0; i < frostRects.Length; i++)
+                shapes.Children.Add(new RectangleGeometry(frostRects[i], 20 * grown[i], 20 * grown[i]));
+            shapes.Freeze();
+            FrostHost.Clip = shapes;
+            FrostHost.Opacity = opacity;
+
+            Geometry prepShape = Geometry.Empty;
+            if (!prep.IsEmpty)
+            {
+                var k = prep.Width / Math.Max(1, PrepPanel.ActualWidth);
+                prepShape = new RectangleGeometry(prep, 18 * k, 18 * k);
+                prepShape.Freeze();
+            }
+            FrostPrepHost.Clip = prepShape;
+            FrostPrepHost.Opacity = prepOp;
+        }
+
+        void SleepFrost()
+        {
+            if (!frostHooked) return;
+            frostHooked = false;
+            CompositionTarget.Rendering -= UpdateFrost;
         }
 
         /// <summary>Blurs the whole interface behind an overlay.</summary>
@@ -694,6 +806,7 @@ namespace VILauncher
             // The game takes the whole processor: the launcher in front of it gets more of it,
             // so its animations keep their frames; away again, it is an ordinary program.
             Over(run != null && WindowState != WindowState.Minimized);
+            PauseAmbient();
         }
 
         /// <summary>The home screen coming forward from a minimized, dark window: each part
