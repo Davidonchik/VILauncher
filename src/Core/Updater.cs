@@ -15,7 +15,7 @@ using System.Web.Script.Serialization;
 
 namespace VILauncher.Core
 {
-    /// <summary>A release of Darner (once VIctory-NVIDIA) on codefloe or its mirror.</summary>
+    /// <summary>A release of Darner (once VIctory-NVIDIA) in its repository on git.gtahub.st or a mirror there.</summary>
     public sealed class Release
     {
         public string Tag;
@@ -34,28 +34,27 @@ namespace VILauncher.Core
     }
 
     /// <summary>
-    /// Darner (once VIctory-NVIDIA) by its releases only: the newest release's tag from codefloe (where the
-    /// project is after its GitHub and Codeberg repositories went, 2026-12-02), and that release
+    /// Darner (once VIctory-NVIDIA) by its releases only: the newest release's tag from git.gtahub.st (where the
+    /// project is after its GitHub, Codeberg and codefloe repositories went, 2026-12-03), and that release
     /// built with VI-Launcher's interface (the patch in <c>patches\victory-nvidia</c>, carried in
     /// the exe) from a clone of its source, so the game's menu, window and restarts stay ours;
     /// else the release's own victory.exe.
     /// </summary>
     public static class Updater
     {
-        /// <summary>The project on codefloe, where it went when its Codeberg repository was gone
-        /// (2026-12-02; on GitHub before that): VIctory-NVIDIA until v2026.12.01.01-test, Darner
+        /// <summary>The project on git.gtahub.st since its codefloe repository was gone (2026-12-03;
+        /// on GitHub, Codeberg and codefloe before that): VIctory-NVIDIA until v2026.12.01.01-test, Darner
         /// from v2026.12.01.02. A clone of any of its names and places is the same project
         /// (<see cref="IsClone"/>).</summary>
         public const string Repo = "TrustNo1/Darner";
         static readonly string[] OldRepos = { "TrustNo1-Coder/Darner", "TrustNo1-Coder/VIctory-NVIDIA", "TrustNo1--Darner" };
 
         /// <summary>Where the releases and the source are asked for, in turn (host, repository):
-        /// codefloe; the author's new repository on git.gtahub.st (2026-12-03: the same history
-        /// carried on, no release in it yet, so it does not answer until one is out); and a mirror
-        /// of codefloe there, with the same tags commit for commit. All three are Forgejo: one API.</summary>
+        /// the author's repository on git.gtahub.st (2026-12-03: codefloe's history carried on, no
+        /// release in it yet, so it does not answer until one is out); and a mirror of codefloe
+        /// there, with the same tags commit for commit. Both are Forgejo: one API.</summary>
         static readonly string[][] Sources =
         {
-            new[] { "https://codefloe.com/", Repo },
             new[] { "https://git.gtahub.st/", Repo },
             new[] { "https://git.gtahub.st/", "github/codefloe.com--TrustNo1--Darner" },
         };
