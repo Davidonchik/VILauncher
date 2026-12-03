@@ -39,7 +39,6 @@ if (-not $iscc) { throw 'Inno Setup 6 is needed: winget install JRSoftware.InnoS
 & $iscc $iss
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed (exit $LASTEXITCODE)" }
 
-Copy-Item -LiteralPath (Join-Path $root 'installer\README-RU.txt') -Destination (Join-Path $dist 'README-RU.txt') -Force
 Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $dist 'LICENSE.txt') -Force
 
 Write-Host ''
