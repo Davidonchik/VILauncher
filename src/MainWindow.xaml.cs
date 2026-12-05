@@ -1151,10 +1151,26 @@ namespace VILauncher
         (double PerSecond, double PercentPerSecond)? Rates()
         {
             if (prepSamples.Count < 2) return null;
-            var (first, last) = (prepSamples[0], prepSamples[prepSamples.Count - 1]);
-            if ((last.At - first.At).TotalSeconds < 3) return null;
-            var seconds = (DateTime.UtcNow - first.At).TotalSeconds;
-            return ((last.Done - first.Done) / seconds, (last.Percent - first.Percent) / seconds);
+            var now = DateTime.UtcNow;
+            var last = prepSamples[prepSamples.Count - 1];
+            (double, double)? Over(int from)
+            {
+                var first = prepSamples[from];
+                if ((last.At - first.At).TotalSeconds < 3) return null;
+                var seconds = (now - first.At).TotalSeconds;
+                return ((last.Done - first.Done) / seconds, (last.Percent - first.Percent) / seconds);
+            }
+            var whole = Over(0);
+            // And over the last 10 s or so: when the step slows down (the library's slow pipelines
+            // after the quick ones, 263 a second, then 5) the half minute keeps the quick ones for
+            // that long ("~0:05 left" with four minutes to go). The last seconds count only when
+            // they are under half the half minute's pace: a slowing down, not a gap between batches.
+            var from = prepSamples.Count - 2;
+            while (from > 0 && (now - prepSamples[from].At).TotalSeconds < 10) from--;
+            var recent = Over(from);
+            if (whole == null) return recent;
+            if (recent == null) return whole;
+            return recent.Value.Item2 < whole.Value.Item2 / 2 ? recent : whole;
         }
 
         string RateText() => Rates() is var r && r.HasValue && r.Value.PerSecond > 0
