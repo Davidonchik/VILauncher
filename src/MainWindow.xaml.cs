@@ -705,6 +705,7 @@ namespace VILauncher
             PrepCount.Text = "";
             PrepEta.Text = Loc.T("PrepEtaSoon");
             PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
+            etaShown = -1;
             PrepEta.Visibility = Visibility.Visible;
             PrepElapsed.Visibility = Visibility.Visible;
             PrepAgain.Visibility = Visibility.Collapsed;
@@ -862,6 +863,9 @@ namespace VILauncher
                 var all = long.Parse(m.Groups[2].Value);
                 var secs = double.Parse(m.Groups[3].Value);
                 prepDone = Math.Max(prepDone, done);
+                // One clock for the time shown: ours, from when the pipelines began. Darner's own
+                // counts from earlier, and the two in turn made the time jump and stand still.
+                if (prepClock != default) secs = (DateTime.UtcNow - prepClock).TotalSeconds;
                 ShowPipes(prepDone, all, secs);
                 return;
             }
@@ -874,6 +878,7 @@ namespace VILauncher
                 PrepEta.Text = Loc.T("PrepEtaSoon");
                 PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
                 PrepBar.Value = 0;
+                etaShown = -1;
                 // VIctory says how far it is only every 1000 pipelines (minutes apart): the
                 // pipelines it marks done, one line each in warm-done.txt, are counted here every
                 // second, and the time spent runs on meanwhile.
@@ -883,7 +888,6 @@ namespace VILauncher
                 prepBaseline = DoneLines();
                 if (prepTick == null)
                     prepTick = Timer(1000, PipesTick, repeat: true);
-                prepReported = 0;
                 prepTick.Start();
                 return;
             }
@@ -903,7 +907,6 @@ namespace VILauncher
         /// the tick that keeps the time spent going between its words; the pipelines to make, those
         /// done, and the lines warm-done.txt had when they began.</summary>
         DateTime prepClock;
-        double prepReported;
         DispatcherTimer prepTick;
         long prepAll, prepDone, prepBaseline;
 
@@ -944,7 +947,33 @@ namespace VILauncher
                     return;
                 }
             }
-            if (spent > prepReported) PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(TimeSpan.FromSeconds(spent)));
+            PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(TimeSpan.FromSeconds(spent)));
+            // Between new pipelines the time left counts down with the clock.
+            if (etaShown >= 0) PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
+        }
+
+        /// <summary>The time left as shown, and when it was set: it counts down second by second
+        /// and moves toward each new estimate a part of the way, so a burst of pipelines (they are
+        /// marked done in batches) or a slow stretch does not make it jump. -1: none yet.</summary>
+        double etaShown = -1;
+        DateTime etaAt;
+
+        /// <summary>The time left shown now: the last one, less the time since.</summary>
+        double EtaNow() => Math.Max(0, etaShown - (DateTime.UtcNow - etaAt).TotalSeconds);
+
+        /// <summary>Takes a new estimate of the time left (<paramref name="raw"/> seconds).</summary>
+        void Eta(double raw)
+        {
+            var now = DateTime.UtcNow;
+            if (etaShown < 0) etaShown = raw;
+            else
+            {
+                var counted = EtaNow();
+                // A fifth of the way to the new estimate each time; all of it when it is far off
+                // (more than half again, or less than half), such as at the start.
+                etaShown = raw > counted * 1.5 || raw < counted * 0.5 ? raw : counted + 0.2 * (raw - counted);
+            }
+            etaAt = now;
         }
 
         /// <summary>The pipelines made of those to make, after <paramref name="secs"/>.</summary>
@@ -961,18 +990,18 @@ namespace VILauncher
             percent = Math.Max(0, Math.Min(100, percent));
             PlayText.Text = percent.ToString("0") + "%";
             PrepBar.Value = percent;
-            prepReported = seconds;
             // The clock here never goes back when VIctory's own lags behind it.
             if (prepClock != default) seconds = Math.Max(seconds, (DateTime.UtcNow - prepClock).TotalSeconds);
             var elapsed = TimeSpan.FromSeconds(Math.Max(0, seconds));
             PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(elapsed));
             if (percent >= 1 && seconds > 1)
             {
-                var left = TimeSpan.FromSeconds(seconds * (100 - percent) / percent);
-                PrepEta.Text = Loc.F("PrepEta", PrepClock(left));
+                Eta(seconds * (100 - percent) / percent);
+                PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
             }
             else
             {
+                etaShown = -1;
                 PrepEta.Text = Loc.T("PrepEtaSoon");
             }
         }
