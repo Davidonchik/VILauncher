@@ -859,20 +859,56 @@ namespace VILauncher
             prepAll = prepDone = prepBaseline = 0;
             prepRound = "";
             etaShown = -1;
+            prepSamples.Clear();
+            stepTrace.Clear();
+            shaderFiles = 0;
+            prepCurves = StepTimes.Load();
             if (prepTick == null) prepTick = Timer(1000, PrepTickSecond, repeat: true);
             prepTick.Start();
+        }
+
+        /// <summary>How each step went the last time it ran to its end (StepTimes), and how this
+        /// one goes: seconds since it began and its share done at each count. The files of the
+        /// shaders are the count their curve is kept with (the same files each time).</summary>
+        Dictionary<string, StepTimes.Curve> prepCurves = new Dictionary<string, StepTimes.Curve>();
+        readonly List<(double Seconds, double Percent)> stepTrace = new List<(double, double)>();
+        long shaderFiles;
+
+        static string StepKey(PrepStep step) =>
+            step == PrepStep.Shaders ? "shaders" : step == PrepStep.Pipelines ? "pipelines" : step == PrepStep.Library ? "library" : null;
+
+        long StepCount => prepStep == PrepStep.Shaders ? shaderFiles : prepAll;
+
+        /// <summary>The step now ends: if it ran to its end, its curve is kept for the next time.</summary>
+        void KeepStep()
+        {
+            var key = StepKey(prepStep);
+            var curve = key == null ? null : StepTimes.Record(stepTrace, StepCount);
+            stepTrace.Clear();
+            if (curve == null) return;
+            prepCurves[key] = curve;
+            StepTimes.Save(prepCurves);
+        }
+
+        /// <summary>The curve of the last run of this step, if it was of the same work.</summary>
+        StepTimes.Curve StepCurve()
+        {
+            var key = StepKey(prepStep);
+            return key != null && prepCurves.TryGetValue(key, out var c) && StepTimes.Fits(c, StepCount) ? c : null;
         }
 
         /// <summary>The step <paramref name="step"/> begins (nothing if it runs already).</summary>
         void Step(PrepStep step)
         {
             if (step == prepStep) return;
+            KeepStep();
             prepStep = step;
             // The shaders begin with the process: their clock is the preload's.
             stepClock = step == PrepStep.Shaders ? warmClock : DateTime.UtcNow;
             prepAll = prepDone = 0;
             prepRound = "";
             etaShown = -1;
+            prepSamples.Clear();
             PrepStage.Text = StepTitle(step);
             PrepBar.Value = 0;
             PlayText.Text = "0%";
@@ -909,11 +945,12 @@ namespace VILauncher
                 var shaders = long.Parse(m.Groups[1].Value);
                 var file = int.Parse(m.Groups[2].Value);
                 var files = int.Parse(m.Groups[3].Value);
-                var secs = StepSeconds;
-                PrepCount.Text = Loc.F("PrepFile", file, files) + " · " + Loc.F("PrepShadersN", shaders.ToString("N0"))
-                    + (shaders > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (shaders / secs).ToString("0.0")) : "");
                 // By the bytes read: the files are of very different sizes.
-                ShowPrep(double.Parse(m.Groups[5].Value));
+                var percent = double.Parse(m.Groups[5].Value);
+                shaderFiles = files;
+                Sample(shaders, percent);
+                PrepCount.Text = Loc.F("PrepFile", file, files) + " · " + Loc.F("PrepShadersN", shaders.ToString("N0")) + RateText();
+                ShowPrep(percent);
                 return;
             }
             // The shaders' last line: "N shaders in the cache (A new, B from the cache), F do not
@@ -923,6 +960,7 @@ namespace VILauncher
                 Step(PrepStep.Shaders);
                 var shaders = long.Parse(m.Groups[1].Value);
                 var failed = long.Parse(m.Groups[2].Value);
+                Sample(shaders, 100);
                 PrepCount.Text = Loc.F("PrepShadersN", shaders.ToString("N0")) + (failed > 0 ? " · " + Loc.F("PrepNotTranslated", failed.ToString("N0")) : "");
                 ShowPrep(100);
                 PrepEta.Text = Loc.T("PrepNextPipelines");
@@ -999,6 +1037,8 @@ namespace VILauncher
             // Saving it: the whole file, written at once (no count to show while it is written).
             if (line == "saving the pipeline library")
             {
+                // All of them are in: the library's end, for its curve.
+                if (prepStep == PrepStep.Library && prepAll > 0) Sample(prepAll, 100);
                 Step(PrepStep.Saving);
                 PrepCount.Text = Loc.T("PrepSavingNote");
                 ShowPrep(100);
@@ -1008,6 +1048,7 @@ namespace VILauncher
             // "M of N in the pipeline library in S s", or "host pipeline library: M of N stored and marked, S s".
             if ((m = Regex.Match(line, @"^(\d+) of (\d+) in the pipeline library in \d+ s|^host pipeline library: (\d+) of (\d+) stored")).Success)
             {
+                if (prepStep == PrepStep.Library && prepAll > 0) Sample(prepAll, 100);
                 PrepCount.Text = Loc.F("PrepLibN", (m.Groups[1].Success ? m.Groups[1] : m.Groups[3]).Value, (m.Groups[2].Success ? m.Groups[2] : m.Groups[4]).Value);
                 ShowPrep(100);
                 PrepEta.Text = Loc.T("PrepAlmost");
@@ -1053,6 +1094,10 @@ namespace VILauncher
                 }
             }
             ShowElapsed();
+            // With no new count this run falls behind the last one, and the rate of the window
+            // falls, as the time goes: the time left follows.
+            if (etaShown >= 0 && PrepBar.Value < 100 && Estimate(PrepBar.Value) is double left)
+                Eta(left);
             if (etaShown >= 0) PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
         }
 
@@ -1083,47 +1128,96 @@ namespace VILauncher
             etaAt = now;
         }
 
+        /// <summary>The step's counts of the last half minute or so (when each came, what was done,
+        /// its share). Its rate and time left are taken over them, as it goes now, not as it went
+        /// from the step's start: the library makes the quick loading pipelines first and the slow
+        /// ones last (2026-12-05: 170 a second at first, 6 at the end, and "~0:11 left" four
+        /// minutes before the end by the average).</summary>
+        readonly List<(DateTime At, double Done, double Percent)> prepSamples = new List<(DateTime, double, double)>();
+        const double RateWindow = 30;
+
+        /// <summary>A new count of the step.</summary>
+        void Sample(double done, double percent)
+        {
+            var now = DateTime.UtcNow;
+            prepSamples.Add((now, done, percent));
+            stepTrace.Add((StepSeconds, percent));
+            // The newest one older than the window stays, as the start of it.
+            while (prepSamples.Count > 2 && (now - prepSamples[1].At).TotalSeconds >= RateWindow) prepSamples.RemoveAt(0);
+        }
+
+        /// <summary>Done a second and share a second over the window, up to now (a stretch with no
+        /// new count lowers them as it goes on); none until there are counts 3 s apart.</summary>
+        (double PerSecond, double PercentPerSecond)? Rates()
+        {
+            if (prepSamples.Count < 2) return null;
+            var (first, last) = (prepSamples[0], prepSamples[prepSamples.Count - 1]);
+            if ((last.At - first.At).TotalSeconds < 3) return null;
+            var seconds = (DateTime.UtcNow - first.At).TotalSeconds;
+            return ((last.Done - first.Done) / seconds, (last.Percent - first.Percent) / seconds);
+        }
+
+        string RateText() => Rates() is var r && r.HasValue && r.Value.PerSecond > 0
+            ? " · " + Loc.F("PrepRate", r.Value.PerSecond.ToString(r.Value.PerSecond < 10 ? "0.0" : "0"))
+            : "";
+
         /// <summary>Step 2: the pipelines made of those to make.</summary>
         void ShowPipes()
         {
-            var secs = StepSeconds;
+            var percent = prepAll > 0 ? prepDone * 100.0 / prepAll : 0;
+            Sample(prepDone, percent);
             PrepCount.Text = Loc.F("PrepPipesN", prepDone.ToString("N0"), prepAll.ToString("N0"))
-                + (prepDone > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (prepDone / secs).ToString("0.0")) : "")
-                + (prepRound.Length > 0 ? " · " + prepRound : "");
-            ShowPrep(prepAll > 0 ? prepDone * 100.0 / prepAll : 0);
+                + RateText() + (prepRound.Length > 0 ? " · " + prepRound : "");
+            ShowPrep(percent);
         }
 
         /// <summary>Step 3: the pipelines put into the library of those to put there.</summary>
         void ShowLibrary()
         {
-            var secs = StepSeconds;
-            PrepCount.Text = Loc.F("PrepLibN", prepDone.ToString("N0"), prepAll.ToString("N0"))
-                + (prepDone > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (prepDone / secs).ToString("0.0")) : "");
-            ShowPrep(prepAll > 0 ? prepDone * 100.0 / prepAll : 0);
+            var percent = prepAll > 0 ? prepDone * 100.0 / prepAll : 0;
+            Sample(prepDone, percent);
+            PrepCount.Text = Loc.F("PrepLibN", prepDone.ToString("N0"), prepAll.ToString("N0")) + RateText();
+            ShowPrep(percent);
+        }
+
+        /// <summary>The step's time left at <paramref name="percent"/>: by how the last run of it
+        /// went from here to its end, at this run's pace (StepTimes); the first time, by the rate
+        /// of the last half minute. Null when neither says yet.</summary>
+        double? Estimate(double percent)
+        {
+            if (StepCurve() is StepTimes.Curve c)
+            {
+                // This run's pace over its last minute or so beside its pace from the start.
+                (double, double)? since = null;
+                for (int i = stepTrace.Count - 1; i >= 0; i--)
+                    if (StepSeconds - stepTrace[i].Seconds >= 60) { since = stepTrace[i]; break; }
+                return StepTimes.Left(c, percent, StepSeconds, since);
+            }
+            return Rates() is var r && r.HasValue && r.Value.PercentPerSecond > 0
+                ? (100 - percent) / r.Value.PercentPerSecond
+                : (double?)null;
         }
 
         /// <summary>The step's share done: the bar, the percent on Play, the time spent and the
-        /// step's time left (from its own rate so far).</summary>
+        /// step's time left (by its rate of the last half minute; the caller took the count).</summary>
         void ShowPrep(double percent)
         {
             percent = Math.Max(0, Math.Min(100, percent));
             PlayText.Text = percent.ToString("0") + "%";
             PrepBar.Value = percent;
             ShowElapsed();
-            var seconds = StepSeconds;
             if (percent >= 100)
             {
                 etaShown = -1;
                 PrepEta.Text = Loc.T("PrepAlmost");
             }
-            else if (percent >= 1 && seconds > 1)
+            else if (Estimate(percent) is double left)
             {
-                Eta(seconds * (100 - percent) / percent);
+                Eta(left);
                 PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
             }
-            else
+            else if (etaShown < 0)
             {
-                etaShown = -1;
                 PrepEta.Text = Loc.T("PrepEtaSoon");
             }
         }
@@ -1138,6 +1232,9 @@ namespace VILauncher
         {
             if (w != warmup) return;
             warmup = null;
+            // The last step ran to its end: its curve is kept (a stopped one is not).
+            if (code == 0 && !w.Stopped) KeepStep();
+            else stepTrace.Clear();
             PrepStopLook(false);
             PrepLook(false);
             void Prepared(bool ok)
