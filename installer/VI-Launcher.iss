@@ -1,7 +1,7 @@
 ; VI-Launcher installer: the launcher alone, per user, no admin. darner.exe is built by the
 ; launcher on its first start (Install on Home), from Darner's source with our interface.
 #define MyAppName "VI-Launcher"
-#define MyAppVersion "2.0.1.11"
+#define MyAppVersion "2.0.1.12"
 #define MyAppPublisher "Darner"
 #define MyAppExeName "VI-Launcher.exe"
 
@@ -24,7 +24,7 @@ ShowLanguageDialog=no
 LicenseFile=..\LICENSE
 ArchitecturesAllowed=x64compatible
 UninstallDisplayIcon={app}\{#MyAppExeName}
-VersionInfoVersion=2.0.1.11
+VersionInfoVersion=2.0.1.12
 VersionInfoProductName=VI-Launcher
 
 [Languages]
