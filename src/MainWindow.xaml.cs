@@ -705,7 +705,7 @@ namespace VILauncher
             PrepCount.Text = "";
             PrepEta.Text = Loc.T("PrepEtaSoon");
             PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
-            etaShown = -1;
+            PrepBegin();
             PrepEta.Visibility = Visibility.Visible;
             PrepElapsed.Visibility = Visibility.Visible;
             PrepAgain.Visibility = Visibility.Collapsed;
@@ -836,85 +836,190 @@ namespace VILauncher
             return best;
         }
 
+        /// <summary>The steps of `darner preload` (Darner's main.rs, Command::Preload), as its lines
+        /// tell them: the shaders translated, the pipelines made, then the loading and slow ones put
+        /// into the pipeline library, and the library saved.</summary>
+        enum PrepStep { Starting, Shaders, Pipelines, Library, Saving }
+
+        /// <summary>The step now; when this preload began (the time spent shown, one clock for all
+        /// of it); when the step began (its rate and time left); the tick that keeps both going
+        /// between Darner's lines; the things of the step to make, those done, the lines
+        /// warm-done.txt had when the pipelines began, and the round of a retry.</summary>
+        PrepStep prepStep;
+        DateTime warmClock, stepClock;
+        DispatcherTimer prepTick;
+        long prepAll, prepDone, prepBaseline;
+        string prepRound = "";
+
+        /// <summary>A new preload: its clock starts and the tick with it.</summary>
+        void PrepBegin()
+        {
+            prepStep = PrepStep.Starting;
+            warmClock = stepClock = DateTime.UtcNow;
+            prepAll = prepDone = prepBaseline = 0;
+            prepRound = "";
+            etaShown = -1;
+            if (prepTick == null) prepTick = Timer(1000, PrepTickSecond, repeat: true);
+            prepTick.Start();
+        }
+
+        /// <summary>The step <paramref name="step"/> begins (nothing if it runs already).</summary>
+        void Step(PrepStep step)
+        {
+            if (step == prepStep) return;
+            prepStep = step;
+            // The shaders begin with the process: their clock is the preload's.
+            stepClock = step == PrepStep.Shaders ? warmClock : DateTime.UtcNow;
+            prepAll = prepDone = 0;
+            prepRound = "";
+            etaShown = -1;
+            PrepStage.Text = StepTitle(step);
+            PrepBar.Value = 0;
+            PlayText.Text = "0%";
+            PrepEta.Text = Loc.T(step == PrepStep.Saving ? "PrepAlmost" : "PrepEtaSoon");
+        }
+
+        static string StepTitle(PrepStep step)
+        {
+            switch (step)
+            {
+                case PrepStep.Shaders: return Loc.F("PrepStepOf", Loc.T("PrepShaders"), 1);
+                case PrepStep.Pipelines: return Loc.F("PrepStepOf", Loc.T("PrepPipelines"), 2);
+                case PrepStep.Library: return Loc.F("PrepStepOf", Loc.T("PrepLibrary"), 3);
+                case PrepStep.Saving: return Loc.F("PrepStepOf", Loc.T("PrepSaving"), 3);
+                default: return Loc.T("PrepStarting");
+            }
+        }
+
+        double StepSeconds => (DateTime.UtcNow - stepClock).TotalSeconds;
+
         void OnWarmLine(string line)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
             warmLast = line;
             PrepPanel.ToolTip = line;
             Log(line, LogLevel.Info);
+            line = line.Trim();
 
             Match m;
-            if ((m = Regex.Match(line, @"(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+) %, (\d+) % of bytes\), (\d+) s")).Success)
+            // 1. Shaders: "25000 shaders in the cache, file 812 of 2410 (33 %, 41 % of bytes), 173 s".
+            if ((m = Regex.Match(line, @"^(\d+) shaders in the cache, file (\d+) of (\d+) \((\d+) %, (\d+) % of bytes\), (\d+) s")).Success)
             {
+                Step(PrepStep.Shaders);
                 var shaders = long.Parse(m.Groups[1].Value);
                 var file = int.Parse(m.Groups[2].Value);
                 var files = int.Parse(m.Groups[3].Value);
-                var filePct = double.Parse(m.Groups[4].Value);
-                var secs = double.Parse(m.Groups[6].Value);
-                PrepStage.Text = Loc.T("PrepShaders");
+                var secs = StepSeconds;
                 PrepCount.Text = Loc.F("PrepFile", file, files) + " · " + Loc.F("PrepShadersN", shaders.ToString("N0"))
                     + (shaders > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (shaders / secs).ToString("0.0")) : "");
-                ShowPrep(filePct, secs);
+                // By the bytes read: the files are of very different sizes.
+                ShowPrep(double.Parse(m.Groups[5].Value));
+                return;
+            }
+            // The shaders' last line: "N shaders in the cache (A new, B from the cache), F do not
+            // translate, S s" (before v2026.12.04: without the brackets).
+            if ((m = Regex.Match(line, @"^(\d+) shaders in the cache(?: \([^)]*\))?, (\d+) do not translate, (\d+) s")).Success)
+            {
+                Step(PrepStep.Shaders);
+                var shaders = long.Parse(m.Groups[1].Value);
+                var failed = long.Parse(m.Groups[2].Value);
+                PrepCount.Text = Loc.F("PrepShadersN", shaders.ToString("N0")) + (failed > 0 ? " · " + Loc.F("PrepNotTranslated", failed.ToString("N0")) : "");
+                ShowPrep(100);
+                PrepEta.Text = Loc.T("PrepNextPipelines");
+                return;
+            }
+            // 2. Pipelines: "K pipelines known, ... N to make, J processes".
+            if ((m = Regex.Match(line, @"(\d+) pipelines known,.*?(\d+) to make")).Success)
+            {
+                Step(PrepStep.Pipelines);
+                prepAll = long.Parse(m.Groups[2].Value);
+                // Darner says how far it is only every 200 pipelines: those it marks done, one
+                // line each in warm-done.txt, are counted here every second too.
+                prepBaseline = DoneLines();
+                if (prepAll == 0)
+                {
+                    PrepCount.Text = Loc.T("PrepNoneNew");
+                    ShowPrep(100);
+                }
+                else ShowPipes();
                 return;
             }
             if ((m = Regex.Match(line, @"^(\d+) of (\d+), (\d+) s$")).Success)
             {
-                var done = long.Parse(m.Groups[1].Value);
-                var all = long.Parse(m.Groups[2].Value);
-                var secs = double.Parse(m.Groups[3].Value);
-                prepDone = Math.Max(prepDone, done);
-                // One clock for the time shown: ours, from when the pipelines began. Darner's own
-                // counts from earlier, and the two in turn made the time jump and stand still.
-                if (prepClock != default) secs = (DateTime.UtcNow - prepClock).TotalSeconds;
-                ShowPipes(prepDone, all, secs);
+                Step(PrepStep.Pipelines);
+                prepAll = Math.Max(prepAll, long.Parse(m.Groups[2].Value));
+                prepDone = Math.Max(prepDone, long.Parse(m.Groups[1].Value));
+                ShowPipes();
                 return;
             }
-            if ((m = Regex.Match(line, @"(\d+) pipelines known,.*?(\d+) to make")).Success)
+            // A round again for those whose process ended early: "...; making them again, round 2 of 5".
+            if ((m = Regex.Match(line, @"making them again, round (\d+) of (\d+)")).Success)
             {
-                var all = long.Parse(m.Groups[2].Value);
-                PrepStage.Text = Loc.T("PrepPipelines");
-                PrepCount.Text = Loc.F("PrepPipesN", "0", all.ToString("N0"));
-                PlayText.Text = "0%";
-                PrepEta.Text = Loc.T("PrepEtaSoon");
-                PrepElapsed.Text = Loc.F("PrepElapsed", "0:00");
-                PrepBar.Value = 0;
-                etaShown = -1;
-                // VIctory says how far it is only every 1000 pipelines (minutes apart): the
-                // pipelines it marks done, one line each in warm-done.txt, are counted here every
-                // second, and the time spent runs on meanwhile.
-                prepClock = DateTime.UtcNow;
-                prepAll = all;
-                prepDone = 0;
-                prepBaseline = DoneLines();
-                if (prepTick == null)
-                    prepTick = Timer(1000, PipesTick, repeat: true);
-                prepTick.Start();
+                prepRound = Loc.F("PrepRound", m.Groups[1].Value, m.Groups[2].Value);
+                if (prepStep == PrepStep.Pipelines) ShowPipes();
                 return;
             }
-            if ((m = Regex.Match(line, @"(\d+) shaders in the cache, (\d+) do not translate, (\d+) s")).Success)
+            // The pipelines' last line: "N made in S s (...)".
+            if (prepStep == PrepStep.Pipelines && Regex.IsMatch(line, @"^\d+ made in \d+ s"))
             {
-                var shaders = long.Parse(m.Groups[1].Value);
-                var failed = long.Parse(m.Groups[2].Value);
-                PrepStage.Text = Loc.T("PrepShaders");
-                PrepCount.Text = Loc.F("PrepShadersN", shaders.ToString("N0")) + (failed > 0 ? " · " + failed + " ✕" : "");
-                PlayText.Text = "100%";
-                PrepBar.Value = 100;
+                prepDone = prepAll;
+                prepRound = "";
+                if (prepAll > 0) ShowPipes();
+                PrepEta.Text = Loc.T("PrepNextLibrary");
+                return;
+            }
+            // 3. The pipeline library: "into the pipeline library: N pipelines (loading and slow
+            // ones), T threads", or with DARNER_WARM_SHARED "host pipeline library: making N pipelines".
+            if ((m = Regex.Match(line, @"^(?:into the pipeline library: |host pipeline library: making )(\d+) pipelines")).Success)
+            {
+                Step(PrepStep.Library);
+                prepAll = long.Parse(m.Groups[1].Value);
+                if (prepAll == 0)
+                {
+                    PrepCount.Text = Loc.T("PrepNoneNew");
+                    ShowPrep(100);
+                }
+                else ShowLibrary();
+                return;
+            }
+            if (line == "opening the pipeline library")
+            {
+                Step(PrepStep.Library);
+                PrepCount.Text = Loc.T("PrepOpening");
+                return;
+            }
+            if ((m = Regex.Match(line, @"^(\d+) of (\d+) in the library, (\d+) s$")).Success)
+            {
+                Step(PrepStep.Library);
+                prepAll = Math.Max(prepAll, long.Parse(m.Groups[2].Value));
+                prepDone = Math.Max(prepDone, long.Parse(m.Groups[1].Value));
+                ShowLibrary();
+                return;
+            }
+            // Saving it: the whole file, written at once (no count to show while it is written).
+            if (line == "saving the pipeline library")
+            {
+                Step(PrepStep.Saving);
+                PrepCount.Text = Loc.T("PrepSavingNote");
+                ShowPrep(100);
+                PrepEta.Text = Loc.T("PrepAlmost");
+                return;
+            }
+            // "M of N in the pipeline library in S s", or "host pipeline library: M of N stored and marked, S s".
+            if ((m = Regex.Match(line, @"^(\d+) of (\d+) in the pipeline library in \d+ s|^host pipeline library: (\d+) of (\d+) stored")).Success)
+            {
+                PrepCount.Text = Loc.F("PrepLibN", (m.Groups[1].Success ? m.Groups[1] : m.Groups[3]).Value, (m.Groups[2].Success ? m.Groups[2] : m.Groups[4]).Value);
+                ShowPrep(100);
+                PrepEta.Text = Loc.T("PrepAlmost");
                 return;
             }
         }
 
-        /// <summary>When the pipelines began here, VIctory's last word on the time they took, and
-        /// the tick that keeps the time spent going between its words; the pipelines to make, those
-        /// done, and the lines warm-done.txt had when they began.</summary>
-        DateTime prepClock;
-        DispatcherTimer prepTick;
-        long prepAll, prepDone, prepBaseline;
-
-        /// <summary>Where the preload marks each pipeline made (VIctory's warm.rs: `warm-done.txt`
+        /// <summary>Where the preload marks each pipeline made (Darner's warm.rs: `warm-done.txt`
         /// beside the shader cache), in the default cache folder.</summary>
         static string DoneFile => Path.Combine(GameSettings.Cache, "pipelines", "warm-done.txt");
 
-        /// <summary>The lines in warm-done.txt (0 if it is not there), read while VIctory writes it.</summary>
+        /// <summary>The lines in warm-done.txt (0 if it is not there), read while Darner writes it.</summary>
         static long DoneLines()
         {
             try
@@ -932,25 +1037,27 @@ namespace VILauncher
             catch { return 0; }
         }
 
-        void PipesTick()
+        /// <summary>Once a second while the preload runs: the time spent, the time left counting
+        /// down, and the pipelines marked done since Darner's last line.</summary>
+        void PrepTickSecond()
         {
-            if (warmup == null) { prepTick.Stop(); prepClock = default; prepAll = 0; return; }
-            if (prepClock == default) return;
-            var spent = (DateTime.UtcNow - prepClock).TotalSeconds;
-            if (prepAll > 0)
+            if (warmup == null) { prepTick.Stop(); return; }
+            if (prepStep == PrepStep.Pipelines && prepAll > 0)
             {
                 var made = Math.Min(prepAll, Math.Max(0, DoneLines() - prepBaseline));
                 if (made > prepDone)
                 {
                     prepDone = made;
-                    ShowPipes(prepDone, prepAll, spent);
+                    ShowPipes();
                     return;
                 }
             }
-            PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(TimeSpan.FromSeconds(spent)));
-            // Between new pipelines the time left counts down with the clock.
+            ShowElapsed();
             if (etaShown >= 0) PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
         }
+
+        void ShowElapsed() =>
+            PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(TimeSpan.FromSeconds(Math.Max(0, (DateTime.UtcNow - warmClock).TotalSeconds))));
 
         /// <summary>The time left as shown, and when it was set: it counts down second by second
         /// and moves toward each new estimate a part of the way, so a burst of pipelines (they are
@@ -976,25 +1083,40 @@ namespace VILauncher
             etaAt = now;
         }
 
-        /// <summary>The pipelines made of those to make, after <paramref name="secs"/>.</summary>
-        void ShowPipes(long done, long all, double secs)
+        /// <summary>Step 2: the pipelines made of those to make.</summary>
+        void ShowPipes()
         {
-            PrepStage.Text = Loc.T("PrepPipelines");
-            PrepCount.Text = Loc.F("PrepPipesN", done.ToString("N0"), all.ToString("N0"))
-                + (done > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (done / secs).ToString("0.0")) : "");
-            ShowPrep(all > 0 ? done * 100.0 / all : 0, secs);
+            var secs = StepSeconds;
+            PrepCount.Text = Loc.F("PrepPipesN", prepDone.ToString("N0"), prepAll.ToString("N0"))
+                + (prepDone > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (prepDone / secs).ToString("0.0")) : "")
+                + (prepRound.Length > 0 ? " · " + prepRound : "");
+            ShowPrep(prepAll > 0 ? prepDone * 100.0 / prepAll : 0);
         }
 
-        void ShowPrep(double percent, double seconds)
+        /// <summary>Step 3: the pipelines put into the library of those to put there.</summary>
+        void ShowLibrary()
+        {
+            var secs = StepSeconds;
+            PrepCount.Text = Loc.F("PrepLibN", prepDone.ToString("N0"), prepAll.ToString("N0"))
+                + (prepDone > 0 && secs >= 1 ? " · " + Loc.F("PrepRate", (prepDone / secs).ToString("0.0")) : "");
+            ShowPrep(prepAll > 0 ? prepDone * 100.0 / prepAll : 0);
+        }
+
+        /// <summary>The step's share done: the bar, the percent on Play, the time spent and the
+        /// step's time left (from its own rate so far).</summary>
+        void ShowPrep(double percent)
         {
             percent = Math.Max(0, Math.Min(100, percent));
             PlayText.Text = percent.ToString("0") + "%";
             PrepBar.Value = percent;
-            // The clock here never goes back when VIctory's own lags behind it.
-            if (prepClock != default) seconds = Math.Max(seconds, (DateTime.UtcNow - prepClock).TotalSeconds);
-            var elapsed = TimeSpan.FromSeconds(Math.Max(0, seconds));
-            PrepElapsed.Text = Loc.F("PrepElapsed", PrepClock(elapsed));
-            if (percent >= 1 && seconds > 1)
+            ShowElapsed();
+            var seconds = StepSeconds;
+            if (percent >= 100)
+            {
+                etaShown = -1;
+                PrepEta.Text = Loc.T("PrepAlmost");
+            }
+            else if (percent >= 1 && seconds > 1)
             {
                 Eta(seconds * (100 - percent) / percent);
                 PrepEta.Text = Loc.F("PrepEta", PrepClock(TimeSpan.FromSeconds(EtaNow())));
