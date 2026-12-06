@@ -37,7 +37,21 @@ namespace VILauncher.Core
         public static string Bin => Path.Combine(Home, "bin");
         public static string Exe => Path.Combine(Bin, "larp.exe");
         public static string DataDir => Path.Combine(Home, "data");
-        public static string CacheDir => Path.Combine(Home, "cache");
+        /// <summary>The shader and pipeline cache: CNF-Larp's (the folder its own series-*.cmd and
+        /// Americas Launcher use) where that one has pipelines made, so what was compiled there is
+        /// not compiled again here (and the other way); else our own. larp keeps each driver's and
+        /// build's blobs in a folder of their own, so two larp builds can share it.</summary>
+        public static string CacheDir => SharedCache ?? Path.Combine(Home, "cache");
+
+        /// <summary>%LOCALAPPDATA%\CNF-Larp\cache when it has a pipeline list; else null.</summary>
+        public static string SharedCache
+        {
+            get
+            {
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CNF-Larp", "cache");
+                return File.Exists(Path.Combine(dir, "pipelines", "created-pipelines.bin")) ? dir : null;
+            }
+        }
         public static string LogDir => Path.Combine(Home, "logs");
         public static string TitleData => Path.Combine(DataDir, TitleId);
         public static string SettingsIni => Path.Combine(TitleData, "settings.ini");
@@ -364,7 +378,9 @@ namespace VILauncher.Core
             var map = new Dictionary<string, string>();
             string text = null;
             try { if (File.Exists(SettingsIni)) text = File.ReadAllText(SettingsIni); } catch { }
-            foreach (var (key, value) in Entries(text ?? Template())) map["larp:" + key] = value;
+            foreach (var (key, value) in Entries(text ?? Template()))
+                // A value the same as what `default` means is shown as that one row.
+                map["larp:" + key] = DefaultMeans.TryGetValue(key, out var d) && d.Same != null && string.Equals(value, d.Same, StringComparison.OrdinalIgnoreCase) ? "default" : value;
             void Simple(string prefix, string file, (string Key, string Default)[] keys)
             {
                 string body = null;
@@ -520,7 +536,14 @@ namespace VILauncher.Core
                     {
                         var name = label.Split(new[] { ". " }, 2, StringSplitOptions.None)[0].TrimEnd('.');
                         var m = new MenuSetting { Var = "larp:" + key, Tab = tab, En = name, Ru = RuNames.TryGetValue(key, out var ru) ? ru : name, Live = true };
-                        foreach (var v in values) m.Values.Add(new MenuValue { Value = v, En = ValueEn(v), Ru = ValueRu(v) });
+                        DefaultMeans.TryGetValue(key, out var meant);
+                        // `default` takes the place of the value it equals, in larp's order.
+                        if (meant.Same != null && values.Contains(meant.Same) && values.Remove("default"))
+                            values[values.IndexOf(meant.Same)] = "default";
+                        foreach (var v in values)
+                            m.Values.Add(v == "default"
+                                ? new MenuValue { Value = v, En = meant.En ?? (meant.Same != null ? ValueEn(meant.Same) : "As in the game"), Ru = meant.Ru ?? (meant.Same != null ? ValueRu(meant.Same) : "Как в игре") }
+                                : new MenuValue { Value = v, En = ValueEn(v), Ru = ValueRu(v) });
                         c.Items.Add(m);
                     }
                 }
@@ -572,7 +595,7 @@ namespace VILauncher.Core
 
         static readonly Dictionary<string, (string En, string Ru)> ValueNames = new Dictionary<string, (string, string)>
         {
-            ["default"] = ("Default", "По умолчанию"),
+            ["default"] = ("As in the game", "Как в игре"),
             ["off"] = ("Off", "Выкл"),
             ["on"] = ("On", "Вкл"),
             ["boost"] = ("On + Boost", "Вкл + Boost"),
@@ -596,6 +619,31 @@ namespace VILauncher.Core
             ["2 levels down"] = ("2 levels down", "На 2 уровня ниже"),
             ["centered"] = ("Centred", "По центру"),
             ["screen edges"] = ("Screen edges", "По краям экрана"),
+        };
+
+        /// <summary>What settings.ini's `default` is, read in larp's code (settings.rs `ours`, dlss.rs
+        /// `ask_upscaler`) and its notes: Same, the value it equals (shown in its place, that value's own
+        /// row left out); else a label of its own. A key not here is the game's own value, unknown to us.</summary>
+        static readonly Dictionary<string, (string Same, string En, string Ru)> DefaultMeans = new Dictionary<string, (string, string, string)>
+        {
+            ["resolution"] = ("1920x1080", null, null),
+            ["upscaler"] = (null, "Auto (DLSS, else FSR)", "Авто (DLSS, иначе FSR)"),
+            ["upscaler_mode"] = ("performance", null, null),
+            ["upscaler_sharpening"] = ("off", null, null),
+            ["hud_placement"] = ("centered", null, null),
+            ["hud_scale"] = ("100%", null, null),
+            ["exposure"] = ("0.0", null, null),
+            ["frame_generation"] = ("off", null, null),
+            ["frame_generator"] = (null, "Auto (DLSS, else FSR)", "Авто (DLSS, иначе FSR)"),
+            ["reflex"] = ("on", null, null),
+            ["texture_detail"] = ("full", null, null),
+            ["nvapi_cvv"] = ("off", null, null),
+            ["first_person"] = ("off", null, null),
+            ["scaling_mode"] = ("2/3", null, null),
+            ["taa"] = (null, "Auto (off with an upscaler, else 1)", "Авто (выкл с апскейлером, иначе 1)"),
+            ["motion_blur_limit"] = ("16", null, null),
+            ["motion_blur_scale"] = ("1", null, null),
+            ["gamma"] = ("15", null, null),
         };
 
         static string ValueEn(string v) => ValueNames.TryGetValue(v, out var n) ? n.En : v;
