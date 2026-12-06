@@ -39,6 +39,65 @@ namespace VILauncher
 
         /// <summary>On the home screen: the console's picture, DLSS, frame generation, mouse and keyboard.</summary>
         static readonly string[] QuickVars = { "VICTORY_MENU_CONSOLE", "VICTORY_MENU_DLSS", "VICTORY_MENU_FRAMEGEN", "VICTORY_MNK" };
+        /// <summary>The same four on CNF (larp): its console, upscaler mode, frame generation, controls.</summary>
+        static readonly string[] QuickVarsCnf = { "vil:console", "larp:upscaler_mode", "larp:frame_generation", "vil:controls" };
+
+        // ------------------------------------------------------------------ the engine
+        // The game runs on CNF (larp, by its releases: Core\Cnf.cs) or on Darner (built here with
+        // our interface). Each has its own program, settings files and updates; the rest of the
+        // window is the same for both.
+
+        bool IsCnf => Cfg.IsCnf;
+        /// <summary>The engine's program is in place.</summary>
+        bool EngineReady => IsCnf ? Cnf.Installed : File.Exists(Cfg.VictoryExe);
+        string EngineExe => IsCnf ? Cnf.Exe : Cfg.VictoryExe;
+        string EngineName => IsCnf ? "CNF" : "Darner";
+        string GameSettingsFile => IsCnf ? Cnf.SettingsIni : GameSettings.FilePath;
+        Dictionary<string, string> ReadGameSettings() => IsCnf ? Cnf.Read() : GameSettings.Read();
+
+        void WriteGameSettings(IDictionary<string, string> changes)
+        {
+            if (IsCnf) Cnf.Write(changes);
+            else GameSettings.Write(changes);
+        }
+
+        /// <summary>The other engine picked in Settings: its program, settings and updates.</summary>
+        async Task SwitchEngine()
+        {
+            if (run != null || warmup != null) return;
+            writeTimer.Stop();
+            FlushSettings();
+            pending.Clear();
+            latest = null;
+            updError = updStep = "";
+            skippedTag = null;
+            WatchSettings();
+            UpdateTexts();
+            await LoadCatalog();
+            await ApplyFirstRunDefaults();
+            await ReadInstalled();
+            Log(Loc.F("EngineNow", EngineName), LogLevel.Accent);
+            if (!Shooting) await CheckUpdates(false);
+        }
+
+        /// <summary>A first start on CNF: what fits this PC, as Recommended gives it.</summary>
+        static Dictionary<string, string> CnfPreset(HardwareProfile hw)
+        {
+            var rtx = hw.Nvidia && hw.RtxGen >= 20;
+            var seriesX = rtx && hw.RtxGen >= 30 && hw.VramGb >= 12;
+            return new Dictionary<string, string>
+            {
+                ["vil:console"] = seriesX ? "series-x" : "series-s",
+                ["opt:frame_rate"] = "60",
+                ["opt:stream_budget"] = hw.VramGb > 0 && hw.VramGb <= 8 ? "2500" : "default",
+                ["larp:upscaler"] = rtx ? "dlss" : "fsr",
+                ["larp:upscaler_mode"] = rtx && hw.RtxGen >= 30 ? "quality" : "balanced",
+                ["larp:frame_generation"] = hw.Nvidia && hw.RtxGen >= 40 ? "2x" : "off",
+                ["larp:reflex"] = hw.Nvidia ? "on" : "default",
+                ["vil:controls"] = "auto",
+                ["vil:prompts"] = "auto",
+            };
+        }
 
         MenuCatalog catalog;
         int catalogLoads;
@@ -218,6 +277,9 @@ namespace VILauncher
                 case nameof(Config.GameExe):
                     UpdateState();
                     break;
+                case nameof(Config.Engine):
+                    _ = SwitchEngine();
+                    break;
             }
         }
 
@@ -233,6 +295,11 @@ namespace VILauncher
                 foreach (var i in catalog.Items) i.RefreshTexts();
             }
             VersionText.Text = Loc.F("VersionLine", Version);
+            if (GameInfoText != null) GameInfoText.Text = Loc.T(IsCnf ? "GameInfoCnf" : "GameInfo");
+            if (EngineTag != null) EngineTag.Text = IsCnf ? "CNF · LARP" : "DARNER";
+            if (GrpUpdatesText != null) GrpUpdatesText.Text = Loc.T(IsCnf ? "GrpUpdatesCnf" : "GrpUpdates");
+            if (RowLangText != null) RowLangText.Text = Loc.T(IsCnf ? "RowLangCnf" : "RowLang");
+            if (OfficialRow != null) OfficialRow.Visibility = IsCnf ? Visibility.Collapsed : Visibility.Visible;
             UpdateState();
             UpdateUpdates();
         }
@@ -246,7 +313,7 @@ namespace VILauncher
         string RowKey()
         {
             if (UpdateOffered()) return "offer";
-            var victory = File.Exists(Cfg.VictoryExe);
+            var victory = EngineReady;
             if ((updating || (checking && !victory)) && warmup == null && run == null) return "update";
             return "play";
         }
@@ -272,7 +339,7 @@ namespace VILauncher
 
         void UpdateStateNow()
         {
-            bool victory = File.Exists(Cfg.VictoryExe), game = File.Exists(Cfg.GameExe);
+            bool victory = EngineReady, game = File.Exists(Cfg.GameExe);
             SetMark(GameMark, game);
 
             // A new release: Update | Skip stand where Play does (Install, alone, with no victory.exe).
@@ -284,7 +351,7 @@ namespace VILauncher
             if (offered)
             {
                 UpdateMainText.Text = Loc.T(victory ? "UpdNow" : "UpdInstallShort");
-                UpdateMainTag.Text = victory ? Loc.F("UpdTo", latest.Tag) : "Darner " + latest.Tag;
+                UpdateMainTag.Text = victory ? Loc.F("UpdTo", latest.Tag) : EngineName + " " + latest.Tag;
                 BtnSkip.Visibility = victory ? Visibility.Visible : Visibility.Collapsed;
                 // Install alone (nothing to skip to): a whole pill, Play's own shape.
                 Nav.SetRound(BtnUpdate, victory ? 0 : 1);
@@ -296,7 +363,9 @@ namespace VILauncher
             {
                 // The release it is, and whether it carries our interface (else the file's date).
                 var culture = new CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US");
-                BuildText.Text = installed.Known
+                BuildText.Text = IsCnf
+                    ? Loc.F("BuildLineCnf", installed.Known ? installed.Tag : File.GetLastWriteTime(EngineExe).ToString("d MMMM yyyy", culture))
+                    : installed.Known
                     ? Loc.F("BuildLine", installed.Tag + (installed.Ours ? "  ·  " + Loc.T("UpdOurs") : ""))
                     : Loc.F("BuildLine", File.GetLastWriteTime(Cfg.VictoryExe).ToString("d MMMM yyyy", culture));
             }
@@ -305,7 +374,7 @@ namespace VILauncher
             var busy = updating || readyExe != null || updateAfterGame || checking;
             string problem = null;
             if (!game) problem = Loc.T("MissingGame");
-            else if (!victory && !busy && !offered) problem = updError.Length > 0 ? updError : Loc.T("MissingVictory");
+            else if (!victory && !busy && !offered) problem = updError.Length > 0 ? updError : Loc.T(IsCnf ? "MissingCnf" : "MissingVictory");
             ProblemText.Text = problem ?? "";
             Problem.Visibility = problem != null && run == null ? Visibility.Visible : Visibility.Collapsed;
 
@@ -358,8 +427,9 @@ namespace VILauncher
                 PrepElapsed.Visibility = Visibility.Visible;
                 PrepAgain.Visibility = Visibility.Collapsed;
                 // During the build itself: how far it is.
-                PrepBar.Visibility = Compiling ? Visibility.Visible : Visibility.Collapsed;
+                PrepBar.Visibility = Compiling || Downloading ? Visibility.Visible : Visibility.Collapsed;
                 if (Compiling) PrepBar.Value = BuildPercent();
+                else if (Downloading) PrepBar.Value = dlPct;
                 UpdateLine.Visibility = Visibility.Collapsed;
                 return;
             }
@@ -498,7 +568,7 @@ namespace VILauncher
         async Task LoadCatalog()
         {
             var load = ++catalogLoads;
-            var c = await MenuCatalog.Load(Cfg.VictoryExe);
+            var c = IsCnf ? Cnf.Catalog() : await MenuCatalog.Load(Cfg.VictoryExe);
             if (load != catalogLoads) return;   // a newer load started meanwhile
             foreach (var s in byVar.Values) s.Changed -= OnSettingChanged;
             byVar.Clear();
@@ -509,11 +579,11 @@ namespace VILauncher
                 s.Changed += OnSettingChanged;
             }
             catalog = c;
-            LoadValues(GameSettings.Read());
+            LoadValues(ReadGameSettings());
             GameTabs.Clear();
             ArrangeTabs();
             QuickItems.Clear();
-            foreach (var v in QuickVars)
+            foreach (var v in IsCnf ? QuickVarsCnf : QuickVars)
                 if (byVar.TryGetValue(v, out var s)) QuickItems.Add(s);
         }
 
@@ -573,7 +643,7 @@ namespace VILauncher
             if (pending.Count == 0 || Shooting) return;
             try
             {
-                GameSettings.Write(pending);
+                WriteGameSettings(pending);
                 pending.Clear();
             }
             catch (Exception ex)
@@ -589,17 +659,19 @@ namespace VILauncher
         {
             if (catalog == null) return;
             if (pending.Count > 0) { Restart(reloadTimer); return; }
-            LoadValues(GameSettings.Read());
+            LoadValues(ReadGameSettings());
             ArrangeTabs();
         }
 
         void WatchSettings()
         {
+            watcher?.Dispose();
+            watcher = null;
             try
             {
-                var dir = Path.GetDirectoryName(GameSettings.FilePath);
+                var dir = Path.GetDirectoryName(GameSettingsFile);
                 Directory.CreateDirectory(dir);
-                var name = Path.GetFileName(GameSettings.FilePath);
+                var name = Path.GetFileName(GameSettingsFile);
                 bool Ours(string n) => string.Equals(n, name, StringComparison.OrdinalIgnoreCase);
                 void Poke() => Dispatcher.BeginInvoke(new Action(() => Restart(reloadTimer)));
                 watcher = new FileSystemWatcher(dir)
@@ -621,6 +693,17 @@ namespace VILauncher
         /// when the game's settings file is new: a file already there is the player's own.</summary>
         async Task ApplyFirstRunDefaults()
         {
+            if (IsCnf)
+            {
+                // CNF: once, unless the player already has a settings.ini of their own.
+                if (Cfg.CnfDefaultsApplied || catalog == null || Shooting) return;
+                Cfg.CnfDefaultsApplied = true;
+                Cfg.Save();
+                if (File.Exists(Cnf.SettingsIni)) return;
+                var hwc = await Task.Run(() => HardwareProfile.Detect());
+                ApplyValues(CnfPreset(hwc));
+                return;
+            }
             if (Cfg.GameDefaultsApplied || catalog == null || Shooting) return;
             Cfg.GameDefaultsApplied = true;
             Cfg.Save();
@@ -636,20 +719,28 @@ namespace VILauncher
 
         void ApplyPreset(RecommendedPreset preset, bool notify)
         {
-            foreach (var kv in preset.Values)
+            ApplyValues(preset.Values);
+            if (notify) Toast(Loc.F("RecApplied", preset.Summary), LogLevel.Good);
+        }
+
+        void ApplyValues(IDictionary<string, string> values)
+        {
+            foreach (var kv in values)
             {
                 if (!byVar.TryGetValue(kv.Key, out var setting)) continue;
                 if (!setting.Values.Any(v => v.Value == kv.Value)) continue;
                 setting.Set(kv.Value);
             }
             FlushSettings();
-            if (notify) Toast(Loc.F("RecApplied", preset.Summary), LogLevel.Good);
         }
 
         async void Recommend_Click(object sender, RoutedEventArgs e)
         {
             var hw = await Task.Run(() => HardwareProfile.Detect());
-            ApplyPreset(RecommendedPreset.Build(hw), true);
+            var preset = RecommendedPreset.Build(hw);
+            if (IsCnf) ApplyValues(CnfPreset(hw));
+            else ApplyValues(preset.Values);
+            Toast(Loc.F("RecApplied", preset.Summary), LogLevel.Good);
         }
 
         void Toggle_Click(object sender, RoutedEventArgs e) => Sfx.Play(Sound.Toggle);
@@ -674,15 +765,17 @@ namespace VILauncher
             writeTimer.Stop();
             pending.Clear();
             if (Shooting) return;
-            try { GameSettings.Write(byVar.Keys.ToDictionary(k => k, k => (string)null)); }
+            try { WriteGameSettings(byVar.Keys.ToDictionary(k => k, k => (string)null)); }
             catch (Exception ex) { Toast(ex.Message, LogLevel.Bad); }
-            LoadValues(GameSettings.Read());
+            LoadValues(ReadGameSettings());
             ArrangeTabs();
         }
 
         void OpenGameFile_Click(object sender, RoutedEventArgs e)
         {
             FlushSettings();
+            // CNF: its folder (settings.ini sits two folders down, beside the saves; options.ini and controls.ini here).
+            if (IsCnf) { Directory.CreateDirectory(Cnf.Home); Proc.Open(Cnf.Home); return; }
             Proc.Open(File.Exists(GameSettings.FilePath) ? GameSettings.FilePath : Path.GetDirectoryName(GameSettings.FilePath));
         }
 
@@ -1291,7 +1384,8 @@ namespace VILauncher
         /// <summary>The build was installed but its shaders/pipelines were not prepared here.</summary>
         bool WarmNeeded()
         {
-            if (!installed.Known) return false;
+            // CNF prepares its pipelines itself, at the top of its window before the game takes input.
+            if (IsCnf || !installed.Known) return false;
             var marker = WarmMarker();
             return marker == null || !File.Exists(marker);
         }
@@ -1321,7 +1415,7 @@ namespace VILauncher
             // --demo-tools: Play shows the build tools' window again, never the game.
             if (App.DemoTools != null && run == null && !updating) { _ = EnsureTools(); return; }
             if (fetchingFsr) return;
-            if (updating || (checking && !File.Exists(Cfg.VictoryExe)))
+            if (updating || (checking && !EngineReady))
             {
                 Toast(Loc.T("UpdWait"), LogLevel.Info);
                 return;
@@ -1336,7 +1430,7 @@ namespace VILauncher
                 if (!WrapperExited(run)) { _ = StopGame(); return; }
                 EndRun(run);
             }
-            if (!File.Exists(Cfg.VictoryExe) || !File.Exists(Cfg.GameExe))
+            if (!EngineReady || !File.Exists(Cfg.GameExe))
             {
                 Sfx.Play(Sound.Error);
                 Fix_Click(sender, e);
@@ -1358,7 +1452,7 @@ namespace VILauncher
         async void StartGame(bool preload, bool clear = false)
         {
             // FSR 4 chosen in F1: AMD's upscaler DLL first (victory.exe does not fetch it).
-            if (Fsr4.Chosen() && Fsr4.Missing(Cfg.VictoryExe).Count > 0)
+            if (!IsCnf && Fsr4.Chosen() && Fsr4.Missing(Cfg.VictoryExe).Count > 0)
             {
                 fetchingFsr = true;
                 if (WindowState != WindowState.Minimized) ShowLaunch(Loc.T("FsrFetch"), Loc.T("FsrFetchNote"));
@@ -1382,7 +1476,13 @@ namespace VILauncher
                 ShowLaunch(Loc.T(restarting ? "Restarting" : "Starting"), preload ? Loc.T("PreloadNote") : clear ? Loc.T("ClearNote") : null);
             try
             {
-                if (!r.Start(Cfg.VictoryExe, Cfg.GameExe, Cfg.Lang, Core.Icon.File(), Core.Icon.MenuFile(), preload, Cfg.Animations, clear)) throw new Exception("victory.exe");
+                if (IsCnf)
+                {
+                    // Its own series-*.cmd read the game's folder from here: kept the same as ours.
+                    Cnf.WriteGameDir(Cfg.GameExe);
+                    if (!r.StartCnf(Cfg.GameExe, Cnf.Read())) throw new Exception("larp.exe");
+                }
+                else if (!r.Start(Cfg.VictoryExe, Cfg.GameExe, Cfg.Lang, Core.Icon.File(), Core.Icon.MenuFile(), preload, Cfg.Animations, clear)) throw new Exception("victory.exe");
             }
             catch (Exception ex)
             {
@@ -1552,8 +1652,8 @@ namespace VILauncher
 
         async void Fix_Click(object sender, RoutedEventArgs e)
         {
-            // No victory.exe: the launcher gets one itself (the newest release, with our interface).
-            if (!File.Exists(Cfg.VictoryExe))
+            // No victory.exe (or larp.exe): the launcher gets one itself (the newest release).
+            if (!EngineReady)
             {
                 if (latest == null) await CheckUpdates(true);
                 if (latest != null) await Update();
@@ -1670,6 +1770,7 @@ namespace VILauncher
 
         void OpenGameLogs_Click(object sender, RoutedEventArgs e)
         {
+            if (IsCnf) { Directory.CreateDirectory(Cnf.LogDir); Proc.Open(Cnf.LogDir); return; }
             var dir = Path.Combine(Path.GetDirectoryName(GameSettings.FilePath), "logs");
             Proc.Open(Directory.Exists(dir) ? dir : Path.GetDirectoryName(GameSettings.FilePath));
         }

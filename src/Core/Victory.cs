@@ -356,10 +356,42 @@ namespace VILauncher.Core
             if (clear) psi.EnvironmentVariables["VICTORY_CLEAR_SHADERS"] = "1";
             // (Read from the environment too, where the cache has no pipelines yet.)
             psi.EnvironmentVariables["DARNER_FIRST_START_PRELOAD"] = "0";
+            return Launch(psi);
+        }
+
+        /// <summary>The game on CNF (larp): larp.exe as its own launch.ps1 starts it, its output also
+        /// written to its logs\play.log (anew each start, as launch.ps1 does) for its zip-logs.</summary>
+        public bool StartCnf(string game, Dictionary<string, string> values)
+        {
+            var psi = Cnf.StartInfo(game, values);
+            try { log = new StreamWriter(Path.Combine(Cnf.LogDir, "play.log"), false, new UTF8Encoding(false)) { AutoFlush = true }; }
+            catch { log = null; }
+            return Launch(psi);
+        }
+
+        StreamWriter log;
+        readonly object logLock = new object();
+
+        void Out(string line)
+        {
+            if (line == null) return;
+            if (log != null) lock (logLock) try { log.WriteLine(line); } catch { }
+            Line?.Invoke(line);
+        }
+
+        bool Launch(ProcessStartInfo psi)
+        {
             var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
-            p.OutputDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
-            p.ErrorDataReceived += (s, e) => { if (e.Data != null) Line?.Invoke(e.Data); };
-            p.Exited += (s, e) => { int code; try { code = p.ExitCode; } catch { code = -1; } Exited?.Invoke(code); };
+            p.OutputDataReceived += (s, e) => Out(e.Data);
+            p.ErrorDataReceived += (s, e) => Out(e.Data);
+            p.Exited += (s, e) =>
+            {
+                int code; try { code = p.ExitCode; } catch { code = -1; }
+                // The last lines come after Exited at times: give them a moment before closing the log.
+                System.Threading.Thread.Sleep(200);
+                lock (logLock) { try { log?.Dispose(); } catch { } log = null; }
+                Exited?.Invoke(code);
+            };
             // The game's window may come to the front over ours.
             Native.AllowSetForegroundWindow(-1);
             if (!p.Start()) return false;

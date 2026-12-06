@@ -21,6 +21,9 @@ namespace VILauncher.Core
         public string Tag;
         public string ExeUrl;
         public DateTime Published;
+        /// <summary>CNF's zips (<see cref="Cnf"/>): the whole folder, and the update over one.</summary>
+        public string FullUrl, FullSha = "", UpdateUrl, UpdateSha = "";
+        public long FullSize, UpdateSize;
     }
 
     /// <summary>What a victory.exe is: the release it was built from, and whether it carries
@@ -68,6 +71,7 @@ namespace VILauncher.Core
         static string Program(string checkout) => Directory.Exists(Path.Combine(checkout, "apps", "darner")) ? "darner" : "victory";
 
         /// <summary>The launcher's own folder for builds (<c>VI_LAUNCHER_DATA</c>: another, for tests).</summary>
+        internal static string DataDir => Data;
         static string Data => Environment.GetEnvironmentVariable("VI_LAUNCHER_DATA")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VI-Launcher");
         /// <summary>Where a build goes when no program was picked: the launcher's own folder.</summary>

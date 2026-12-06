@@ -359,7 +359,7 @@
                 <!-- home -->
                 <Grid x:Name="PageHome" Margin="64,0,40,52">
                     <StackPanel x:Name="HeroBox" VerticalAlignment="Bottom" HorizontalAlignment="Left">
-                        <TextBlock Text="DARNER" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Pink}" Margin="3,0,0,6"/>
+                        <TextBlock x:Name="EngineTag" Text="DARNER" FontSize="13" FontWeight="Bold" Foreground="{StaticResource Pink}" Margin="3,0,0,6"/>
                         <TextBlock Text="Grand Theft Auto VI" FontSize="74" FontWeight="Light" Margin="-4,0,0,0">
                             <TextBlock.Effect><DropShadowEffect BlurRadius="28" ShadowDepth="0" Opacity="0.55"/></TextBlock.Effect>
                         </TextBlock>
@@ -504,7 +504,7 @@
                             </StackPanel>
                             <TextBlock Text="{c:L TabGame}" Style="{StaticResource PageTitle}"/>
                         </DockPanel>
-                        <TextBlock Text="{c:L GameInfo}" FontFamily="{StaticResource TextFont}" FontSize="14" Foreground="{StaticResource TextMute}" Margin="2,2,0,20"/>
+                        <TextBlock x:Name="GameInfoText" Text="{c:L GameInfo}" TextWrapping="Wrap" FontFamily="{StaticResource TextFont}" FontSize="14" Foreground="{StaticResource TextMute}" Margin="2,2,0,20"/>
                         <ItemsControl ItemsSource="{Binding GameTabs}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
@@ -533,6 +533,23 @@
                         <Border Style="{StaticResource Card}" Margin="0,0,0,18" Padding="18,18,18,10">
                             <StackPanel>
                                 <TextBlock Text="{c:L GrpPaths}" Style="{StaticResource GroupTitle}"/>
+                                <!-- what runs the game: CNF (larp) by its releases, or Darner built here with our interface -->
+                                <Grid Margin="10,4,4,14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,20,0">
+                                        <TextBlock Text="{c:L RowEngine}" Style="{StaticResource RowTitle}"/>
+                                        <TextBlock Text="{c:L DescEngine}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Border Grid.Column="1" Style="{StaticResource SegBox}" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal">
+                                            <RadioButton Style="{StaticResource Seg}" GroupName="Engine" Content="CNF (larp)" IsChecked="{Binding Cfg.Engine, Converter={StaticResource Eq}, ConverterParameter=cnf}" Click="Toggle_Click"/>
+                                            <RadioButton Style="{StaticResource Seg}" GroupName="Engine" Content="Darner" IsChecked="{Binding Cfg.Engine, Converter={StaticResource Eq}, ConverterParameter=darner}" Click="Toggle_Click"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                                 <!-- darner.exe is the launcher's own business: it builds each release and puts it in place -->
                                 <Grid Margin="10,6,4,14">
                                     <Grid.ColumnDefinitions>
@@ -563,7 +580,7 @@
                         </Border>
                         <Border Style="{StaticResource Card}" Margin="0,0,0,18" Padding="18,18,18,10">
                             <StackPanel>
-                                <TextBlock Text="{c:L GrpUpdates}" Style="{StaticResource GroupTitle}"/>
+                                <TextBlock x:Name="GrpUpdatesText" Text="{c:L GrpUpdates}" Style="{StaticResource GroupTitle}"/>
                                 <Grid Margin="10,4,4,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -579,7 +596,7 @@
                                         <Button x:Name="BtnUpdNow" Style="{StaticResource PrimaryPill}" Content="{c:L UpdNow}" Margin="10,0,0,0" Click="UpdNow_Click"/>
                                     </StackPanel>
                                 </Grid>
-                                <Grid Margin="10,8,4,12">
+                                <Grid x:Name="OfficialRow" Margin="10,8,4,12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
@@ -600,7 +617,7 @@
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{c:L RowLang}" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="RowLangText" Text="{c:L RowLang}" Style="{StaticResource RowTitle}" VerticalAlignment="Center"/>
                                     <Border Grid.Column="1" Style="{StaticResource SegBox}">
                                         <StackPanel Orientation="Horizontal">
                                             <RadioButton Style="{StaticResource Seg}" GroupName="Lang" Content="Русский" IsChecked="{Binding Cfg.Lang, Converter={StaticResource Eq}, ConverterParameter=ru}" Click="Toggle_Click"/>

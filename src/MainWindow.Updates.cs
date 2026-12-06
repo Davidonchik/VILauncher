@@ -39,8 +39,9 @@ namespace VILauncher
         async Task ReadInstalled()
         {
             var exe = Cfg.VictoryExe;
+            var cnf = IsCnf;
             var before = installed.Name;
-            installed = await Task.Run(() => Updater.BuildOf(exe));
+            installed = await Task.Run(() => cnf ? Cnf.InstalledInfo() : Updater.BuildOf(exe));
             if (installed.Name != before)
             {
                 warmNote = "";
@@ -55,13 +56,14 @@ namespace VILauncher
         bool Wanted()
         {
             if (latest == null) return false;
+            if (IsCnf) return !Cnf.Installed || !installed.Known || Cnf.Compare(latest.Tag, installed.Tag) > 0;
             if (!installed.Known) return true;
             var c = Updater.Compare(latest.Tag, installed.Tag);
             return c > 0 || (c == 0 && !installed.Ours && installed.Name != installed.Tag);
         }
 
         /// <summary>What "Update" offers: a newer release, or this one with our interface.</summary>
-        bool Offered() => latest != null && (Wanted() || !installed.Ours);
+        bool Offered() => latest != null && (Wanted() || (!IsCnf && !installed.Ours));
 
         async Task CheckUpdates(bool asked)
         {
@@ -69,8 +71,12 @@ namespace VILauncher
             checking = true;
             UpdateUpdates();
             await ReadInstalled();
-            latest = await Updater.Latest();
+            var cnf = IsCnf;
+            var found = cnf ? await Cnf.Latest() : await Updater.Latest();
             checking = false;
+            // The engine was changed meanwhile: this answer is the other one's.
+            if (cnf != IsCnf) { UpdateUpdates(); return; }
+            latest = found;
             if (latest == null)
             {
                 if (asked) Toast(Loc.T("UpdOffline"), LogLevel.Warn);
@@ -88,7 +94,7 @@ namespace VILauncher
         bool UpdateOffered()
         {
             if (latest == null || run != null || warmup != null || updating || checking || readyExe != null || updateAfterGame) return false;
-            if (!File.Exists(Cfg.VictoryExe)) return true;
+            if (!EngineReady) return true;
             return Wanted() && latest.Tag != skippedTag;
         }
 
@@ -178,6 +184,7 @@ namespace VILauncher
         async Task Update()
         {
             if (updating || latest == null || Shooting) return;
+            if (IsCnf) { await UpdateCnf(); return; }
             if (string.IsNullOrWhiteSpace(Cfg.VictoryExe)) Cfg.VictoryExe = Updater.DefaultExe;
             if (run != null)
             {
@@ -220,8 +227,68 @@ namespace VILauncher
             InstallReady();
         }
 
+        /// <summary>CNF's release put in place: its zip downloaded, checked and unpacked (no build:
+        /// a minute or two). Never while the game runs: larp.exe is in use then.</summary>
+        async Task UpdateCnf()
+        {
+            if (run != null)
+            {
+                updateAfterGame = true;
+                UpdateUpdates();
+                return;
+            }
+            var release = latest;
+            var tag = release.Tag;
+            updating = true;
+            dlPct = -1;
+            updStarted = dlStarted = DateTime.UtcNow;
+            updBuildStarted = default;
+            updError = "";
+            updStop = new CancellationTokenSource();
+            Log(Loc.F("UpdStep_cnfdownload", tag), LogLevel.Accent);
+            UpdateUpdates();
+            if (updTick == null) updTick = Timer(1000, () => { if (updating) UpdateState(); }, repeat: true);
+            updTick.Start();
+            var ok = await Cnf.Install(release, Cfg.GameExe, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);   // the last lines first
+            updTick.Stop();
+            updating = false;
+            dlPct = -1;
+            if (!ok)
+            {
+                if (updError.Length == 0) updError = Loc.F("UpdErr_cnfdownload", tag);
+                Log(updError, LogLevel.Warn);
+                Toast(updError, LogLevel.Warn);
+                UpdateUpdates();
+                return;
+            }
+            updStep = "";
+            Log(Loc.F("UpdDoneCnf", tag), LogLevel.Good);
+            Toast(Loc.F("UpdDoneCnf", tag), LogLevel.Good);
+            await ReadInstalled();
+            UpdateUpdates();
+            // A release may bring options of its own in settings.ini.
+            await ReloadCatalog();
+        }
+
+        /// <summary>CNF's zip coming down: how far (0-100; -1: not downloading), and since when.</summary>
+        int dlPct = -1;
+        DateTime dlStarted;
+        bool Downloading => updating && dlPct >= 0;
+
         void OnUpdateLine(string line, string tag)
         {
+            if (line.StartsWith("PCT "))
+            {
+                var p = line.Split(' ');
+                if (p.Length >= 4 && int.TryParse(p[1], out var pct))
+                {
+                    if (dlPct < 0) dlStarted = DateTime.UtcNow;
+                    dlPct = pct;
+                    updStep = Loc.F("UpdDownloadingCnf", tag, p[2], p[3]);
+                }
+                return;
+            }
             if (line.StartsWith("STEP "))
             {
                 var step = line.Substring(5);
@@ -386,6 +453,11 @@ namespace VILauncher
         string UpdateEtaText()
         {
             if (!updating) return Loc.F("UpdEta", 1);
+            if (Downloading)
+            {
+                var spent = (DateTime.UtcNow - dlStarted).TotalSeconds;
+                return dlPct >= 2 && spent >= 2 ? Seconds(Math.Max(5, spent * (100 - dlPct) / dlPct)) : Loc.F("UpdEta", 1);
+            }
             if (Compiling) return Seconds(BuildSecondsLeft());
             var build = updBuildStarted != default;
             var began = build ? updBuildStarted : updStarted;
@@ -400,7 +472,9 @@ namespace VILauncher
         void UpdateUpdates()
         {
             if (UpdInstalled == null) return;
-            UpdInstalled.Text = installed.Known
+            UpdInstalled.Text = IsCnf
+                ? (installed.Known ? Loc.F("UpdInstalled", "CNF " + installed.Tag) : Loc.T(Cnf.Installed ? "UpdUnknown" : "MissingCnf"))
+                : installed.Known
                 ? Loc.F("UpdInstalled", installed.Tag) + "  ·  " + Loc.T(installed.Ours ? "UpdOurs" : installed.Name == installed.Tag ? "UpdOfficialBuild" : "UpdDevBuild")
                 : Loc.T("UpdUnknown");
             var date = latest == null ? "" : latest.Published.ToLocalTime().ToString(Cfg.Lang == "ru" ? "d MMMM" : "MMMM d", new System.Globalization.CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US"));
@@ -424,7 +498,7 @@ namespace VILauncher
             UpdateLine.Visibility = !updating && status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             BtnUpdNow.IsEnabled = !updating && Offered();
             BtnUpdCheck.IsEnabled = !checking && !updating;
-            BtnUpdOfficial.IsEnabled = !updating;
+            BtnUpdOfficial.IsEnabled = !updating && !IsCnf;
             UpdateState();
         }
 

@@ -36,6 +36,8 @@
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
   <ItemGroup>
@@ -53,6 +55,8 @@
        VI-Launcher's interface for Darner, applied to each release it builds. -->
   <ItemGroup>
     <EmbeddedResource Include="Assets\victory-menu.json" LogicalName="victory-menu.json" />
+    <!-- CNF (larp): the settings.ini its first start writes, for changes made before that start. -->
+    <EmbeddedResource Include="Assets\larp-settings.ini" LogicalName="larp-settings.ini" />
     <EmbeddedResource Include="..\patches\victory-nvidia\vi-ui.patch" LogicalName="vi-ui.patch" />
     <EmbeddedResource Include="..\patches\victory-nvidia\base.txt" LogicalName="vi-ui-base.txt" />
     <EmbeddedResource Include="Assets\Backgrounds\*.jpg">

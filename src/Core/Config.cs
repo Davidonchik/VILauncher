@@ -18,7 +18,7 @@ namespace VILauncher.Core
         public static readonly string FilePath = Path.Combine(Dir, "config.json");
         public static readonly string DefaultBackgrounds = Path.Combine(Dir, "backgrounds");
 
-        string victoryExe, gameExe, lang, backgroundDir, victorySource;
+        string victoryExe, gameExe, lang, backgroundDir, victorySource, engine;
         bool sounds, animations, slideshow, hideWhilePlaying, gameDefaults;
 
         public Config() => Defaults();
@@ -28,7 +28,7 @@ namespace VILauncher.Core
 
         void Defaults()
         {
-            victoryExe = ""; gameExe = ""; backgroundDir = ""; victorySource = "";
+            victoryExe = ""; gameExe = ""; backgroundDir = ""; victorySource = ""; engine = "cnf";
             var two = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
             lang = two == "ru" || two == "uk" || two == "be" ? "ru" : "en";
             sounds = false; animations = true; slideshow = true; hideWhilePlaying = true;
@@ -56,6 +56,12 @@ namespace VILauncher.Core
         /// <summary>The parts the last build had (Cargo counts some twice, as a build tool and for
         /// the program): what the next one is shown out of.</summary>
         [DataMember(Order = 14)] public int BuildParts { get => buildParts; set => Set(ref buildParts, value); }
+        /// <summary>What runs the game: "cnf" (CNF, larp: <see cref="Cnf"/>) or "darner".</summary>
+        [DataMember(Order = 15)] public string Engine { get => engine; set => Set(ref engine, value == "darner" ? "darner" : "cnf"); }
+        /// <summary>The first start on CNF filled in a preset for this PC (once).</summary>
+        [DataMember(Order = 16)] public bool CnfDefaultsApplied { get => cnfDefaults; set => Set(ref cnfDefaults, value); }
+        bool cnfDefaults;
+        public bool IsCnf => engine != "darner";
         double buildPerPart, buildLink;
         int buildParts;
 

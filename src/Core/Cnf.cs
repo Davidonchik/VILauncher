@@ -1,0 +1,660 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+namespace VILauncher.Core
+{
+    /// <summary>
+    /// CNF ("larp"), the other engine the launcher runs the game on: the community fork at
+    /// github.com/gamingwithhomie/larp, by its releases (a ready "Larp" folder in a zip: FULL the
+    /// first time, UPDATE after that). Its folder is the launcher's own (cnf\ beside the Darner
+    /// builds), laid out as the zip has it, so its own configure.cmd / series-s.cmd work in it too.
+    /// Its settings are four files the launcher shows as one page: data\7952987A\settings.ini (the
+    /// game's and the layer's, the same as its F10 menu writes), options.ini (what series-*.cmd
+    /// start it with), controls.ini (mouse and keyboard) and vi-launcher.ini (the launcher's own
+    /// choices for a start: console, controls, prompts).
+    /// </summary>
+    public static class Cnf
+    {
+        public const string Repo = "gamingwithhomie/larp";
+        public const string TitleId = "7952987A";
+
+        public static string Home => Path.Combine(Updater.DataDir, "cnf");
+        public static string Bin => Path.Combine(Home, "bin");
+        public static string Exe => Path.Combine(Bin, "larp.exe");
+        public static string DataDir => Path.Combine(Home, "data");
+        public static string CacheDir => Path.Combine(Home, "cache");
+        public static string LogDir => Path.Combine(Home, "logs");
+        public static string TitleData => Path.Combine(DataDir, TitleId);
+        public static string SettingsIni => Path.Combine(TitleData, "settings.ini");
+        public static string OptionsIni => Path.Combine(Home, "options.ini");
+        public static string ControlsIni => Path.Combine(Home, "controls.ini");
+        public static string LauncherIni => Path.Combine(Home, "vi-launcher.ini");
+        static string VersionFile => Path.Combine(Home, "vi-launcher-release.txt");
+
+        /// <summary>larp.exe and the replacement shaders it cannot start without.</summary>
+        public static bool Installed => File.Exists(Exe) && Directory.Exists(Path.Combine(Bin, "shader-replace"));
+
+        /// <summary>The release installed (the launcher writes its tag on each install).</summary>
+        public static BuildInfo InstalledInfo()
+        {
+            var info = new BuildInfo();
+            if (!File.Exists(Exe)) return info;
+            try
+            {
+                var tag = File.Exists(VersionFile) ? File.ReadAllText(VersionFile).Trim() : "";
+                if (IsTag(tag)) { info.Tag = info.Name = tag; info.Ours = true; }
+            }
+            catch { }
+            return info;
+        }
+
+        // ------------------------------------------------------------------ releases
+
+        static readonly Regex TagRx = new Regex(@"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$");
+        public static bool IsTag(string tag) => tag != null && TagRx.IsMatch(tag);
+
+        /// <summary>Newer than (above 0), the same as or older than: v1.1.11 &gt; v1.1.9.</summary>
+        public static int Compare(string a, string b)
+        {
+            var ma = TagRx.Match(a ?? "");
+            var mb = TagRx.Match(b ?? "");
+            if (!ma.Success || !mb.Success) return ma.Success ? 1 : mb.Success ? -1 : 0;
+            for (int i = 1; i <= 4; i++)
+            {
+                long x = ma.Groups[i].Success ? long.Parse(ma.Groups[i].Value) : 0;
+                long y = mb.Groups[i].Success ? long.Parse(mb.Groups[i].Value) : 0;
+                if (x != y) return x.CompareTo(y);
+            }
+            return 0;
+        }
+
+        /// <summary>The newest stable release (GitHub leaves pre-releases such as the AMD test
+        /// line out of releases/latest) with its Windows NVIDIA zips, or null offline.</summary>
+        public static async Task<Release> Latest()
+        {
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                using (var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) })
+                {
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("VI-Launcher");
+                    http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
+                    var json = await http.GetStringAsync("https://api.github.com/repos/" + Repo + "/releases/latest").ConfigureAwait(false);
+                    var root = (Dictionary<string, object>)new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.DeserializeObject(json);
+                    var r = new Release { Tag = Convert.ToString(root["tag_name"]) };
+                    if (root.TryGetValue("published_at", out var p) && DateTime.TryParse(Convert.ToString(p), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var when)) r.Published = when;
+                    if (root.TryGetValue("assets", out var a) && a is object[] assets)
+                        foreach (Dictionary<string, object> asset in assets)
+                        {
+                            var name = Convert.ToString(asset["name"]);
+                            var url = Convert.ToString(asset["browser_download_url"]);
+                            var size = asset.TryGetValue("size", out var s) ? Convert.ToInt64(s) : 0;
+                            var digest = asset.TryGetValue("digest", out var d) ? Convert.ToString(d) ?? "" : "";
+                            var sha = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest.Substring(7) : "";
+                            if (Regex.IsMatch(name, @"-windows-nvidia-FULL\.zip$", RegexOptions.IgnoreCase)) { r.FullUrl = url; r.FullSha = sha; r.FullSize = size; }
+                            else if (Regex.IsMatch(name, @"-windows-nvidia-UPDATE\.zip$", RegexOptions.IgnoreCase)) { r.UpdateUrl = url; r.UpdateSha = sha; r.UpdateSize = size; }
+                        }
+                    return IsTag(r.Tag) && r.FullUrl != null ? r : null;
+                }
+            }
+            catch { return null; }
+        }
+
+        // ------------------------------------------------------------------ installing
+
+        /// <summary>The release put in place: its FULL zip the first time (or when the folder lost
+        /// its shaders), its UPDATE zip over the folder after that. Downloaded beside the folder,
+        /// checked against the SHA-256 GitHub gives for it, unpacked over the folder: the saves
+        /// (data\), the shader cache (cache\), options.ini and controls.ini stay as they are. The
+        /// first install brings the newest saves of Darner or an older Larp folder along (copied:
+        /// the originals stay). Lines to <paramref name="say"/>: "STEP x", "PCT n", "LOG text",
+        /// "ERR x". True when it is in place.</summary>
+        public static async Task<bool> Install(Release r, string gameExe, Action<string> say, CancellationToken stop)
+        {
+            var full = !Installed || string.IsNullOrEmpty(r.UpdateUrl);
+            var url = full ? r.FullUrl : r.UpdateUrl;
+            var sha = full ? r.FullSha : r.UpdateSha;
+            var size = full ? r.FullSize : r.UpdateSize;
+            var downloads = Path.Combine(Updater.DataDir, "cnf-downloads");
+            var zip = Path.Combine(downloads, Path.GetFileName(new Uri(url).LocalPath));
+            try
+            {
+                Directory.CreateDirectory(downloads);
+                // A zip already here from an earlier try, whole and as GitHub says: not again.
+                if (!(File.Exists(zip) && sha.Length > 0 && Sha256(zip).Equals(sha, StringComparison.OrdinalIgnoreCase)))
+                {
+                    say("STEP cnfdownload");
+                    if (!await Download(url, zip, size, say, stop).ConfigureAwait(false)) { say("ERR cnfdownload"); return false; }
+                    if (sha.Length > 0 && !Sha256(zip).Equals(sha, StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { File.Delete(zip); } catch { }
+                        say("ERR cnfcheck");
+                        return false;
+                    }
+                }
+                say("STEP cnfunpack");
+                var first = !File.Exists(Exe);
+                await Task.Run(() => Unpack(zip, say), stop).ConfigureAwait(false);
+                if (!File.Exists(Exe)) { say("ERR cnfunpack"); return false; }
+                File.WriteAllText(VersionFile, r.Tag + "\r\n");
+                if (!string.IsNullOrEmpty(gameExe)) WriteGameDir(gameExe);
+                if (first)
+                {
+                    var from = MigrateSaves();
+                    if (from != null) say("LOG saves: " + from);
+                }
+                // Older zips of it are of no more use.
+                foreach (var old in Directory.GetFiles(downloads, "*.zip"))
+                    if (!string.Equals(old, zip, StringComparison.OrdinalIgnoreCase)) try { File.Delete(old); } catch { }
+                return true;
+            }
+            catch (OperationCanceledException) { return false; }
+            catch (Exception e) { say("LOG " + e.Message); say("ERR cnfunpack"); return false; }
+        }
+
+        static async Task<bool> Download(string url, string to, long size, Action<string> say, CancellationToken stop)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) })
+            {
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("VI-Launcher");
+                using (var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, stop).ConfigureAwait(false))
+                {
+                    if (!resp.IsSuccessStatusCode) { say("LOG HTTP " + (int)resp.StatusCode); return false; }
+                    var total = resp.Content.Headers.ContentLength ?? size;
+                    using (var src = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                    using (var dst = File.Create(to + ".part"))
+                    {
+                        var buf = new byte[1 << 16];
+                        long got = 0;
+                        int n, shown = -1;
+                        while ((n = await src.ReadAsync(buf, 0, buf.Length, stop).ConfigureAwait(false)) > 0)
+                        {
+                            await dst.WriteAsync(buf, 0, n, stop).ConfigureAwait(false);
+                            got += n;
+                            var pct = total > 0 ? (int)(got * 100 / total) : 0;
+                            if (pct != shown) { shown = pct; say("PCT " + pct + " " + (got >> 20) + " " + (total >> 20)); }
+                        }
+                    }
+                }
+            }
+            if (File.Exists(to)) File.Delete(to);
+            File.Move(to + ".part", to);
+            return true;
+        }
+
+        static string Sha256(string file)
+        {
+            using (var s = File.OpenRead(file))
+            using (var h = SHA256.Create())
+                return string.Concat(h.ComputeHash(s).Select(b => b.ToString("x2")));
+        }
+
+        /// <summary>The zip's Larp\ folder over <see cref="Home"/>. The player's own files that
+        /// a FULL zip also brings (options.ini, controls.ini) are not written over.</summary>
+        static void Unpack(string zip, Action<string> say)
+        {
+            Directory.CreateDirectory(Home);
+            var home = Path.GetFullPath(Home).TrimEnd('\\') + "\\";
+            using (var archive = ZipFile.OpenRead(zip))
+                foreach (var e in archive.Entries)
+                {
+                    var name = e.FullName.Replace('/', '\\');
+                    if (!name.StartsWith("Larp\\", StringComparison.OrdinalIgnoreCase)) continue;
+                    var rest = name.Substring(5);
+                    if (rest.Length == 0) continue;
+                    var target = Path.GetFullPath(Path.Combine(Home, rest));
+                    if (!target.StartsWith(home, StringComparison.OrdinalIgnoreCase)) continue;   // nothing outside the folder
+                    if (name.EndsWith("\\")) { Directory.CreateDirectory(target); continue; }
+                    var top = rest.Split('\\')[0];
+                    if (top.Equals("data", StringComparison.OrdinalIgnoreCase) || top.Equals("cache", StringComparison.OrdinalIgnoreCase)) continue;
+                    if ((rest.Equals("options.ini", StringComparison.OrdinalIgnoreCase) || rest.Equals("controls.ini", StringComparison.OrdinalIgnoreCase)) && File.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    e.ExtractToFile(target + ".new", true);
+                    if (File.Exists(target)) File.Delete(target);
+                    File.Move(target + ".new", target);
+                }
+        }
+
+        /// <summary>game-dir.txt, as configure.cmd writes it: the package's own series-*.cmd read it.</summary>
+        public static void WriteGameDir(string gameExe)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(gameExe);
+                if (Directory.Exists(Home) && !string.IsNullOrEmpty(dir))
+                    File.WriteAllText(Path.Combine(Home, "game-dir.txt"), dir + "\r\n", new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        /// <summary>The saves of the engine played last, into the new folder: both saves\ and
+        /// storage\ (the game sees an empty profile with one of them alone). Only while this
+        /// folder has none. The folder they came from, or null.</summary>
+        public static string MigrateSaves()
+        {
+            try
+            {
+                var mine = Path.Combine(TitleData, "saves");
+                if (Directory.Exists(mine) && Directory.EnumerateFiles(mine, "*", SearchOption.AllDirectories).Any()) return null;
+                var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                var places = new[]
+                {
+                    Path.Combine(local, "CNF-Larp", "data", TitleId),
+                    Path.Combine(GameSettings.Home, "data", TitleId),
+                    Path.Combine(local, "darner", "data", TitleId),
+                    Path.Combine(local, "victory", "data", TitleId),
+                };
+                string best = null;
+                var newest = DateTime.MinValue;
+                foreach (var p in places.Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var saves = Path.Combine(p, "saves");
+                    if (!Directory.Exists(saves)) continue;
+                    var files = Directory.EnumerateFiles(saves, "*", SearchOption.AllDirectories).ToList();
+                    if (files.Count == 0) continue;
+                    var when = files.Max(File.GetLastWriteTimeUtc);
+                    if (when > newest) { newest = when; best = p; }
+                }
+                if (best == null) return null;
+                foreach (var part in new[] { "saves", "storage" })
+                    CopyTree(Path.Combine(best, part), Path.Combine(TitleData, part));
+                return best;
+            }
+            catch { return null; }
+        }
+
+        static void CopyTree(string from, string to)
+        {
+            if (!Directory.Exists(from)) return;
+            Directory.CreateDirectory(to);
+            foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
+        }
+
+        // ------------------------------------------------------------------ starting it
+
+        /// <summary>What bin\launch.ps1 does, without PowerShell: larp.exe run "game" --execute, with
+        /// the folder's cache, data and libraries, the console picked, the stream budget, and the
+        /// game's intro skipped unless asked for.</summary>
+        public static ProcessStartInfo StartInfo(string gameExe, Dictionary<string, string> values)
+        {
+            string V(string key, string fallback) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : fallback;
+            var args = new List<string> { "run", gameExe, "--execute" };
+            if (V("vil:console", "series-x") == "series-s") args.AddRange(new[] { "--console", "series-s" });
+            var budget = V("opt:stream_budget", "default");
+            if (Regex.IsMatch(budget, @"^[1-9][0-9]{0,6}$")) args.AddRange(new[] { "--stream-budget", budget });
+            args.Add("--");
+            if (V("vil:intro", "0") != "1") args.Add("-skipToIIS");
+            var psi = new ProcessStartInfo(Exe, string.Join(" ", args.Select(Proc.Quote)))
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                RedirectStandardInput = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                WorkingDirectory = Home,
+            };
+            // Only these switches: none taken over from the launcher's own environment.
+            foreach (var k in psi.EnvironmentVariables.Keys.Cast<string>().Where(k => k.StartsWith("LARP_", StringComparison.OrdinalIgnoreCase)).ToList())
+                psi.EnvironmentVariables.Remove(k);
+            var env = psi.EnvironmentVariables;
+            env["LARP_CACHE_DIR"] = CacheDir;
+            env["LARP_DATA_DIR"] = DataDir;
+            env["LARP_FRAME_RATE"] = V("opt:frame_rate", "60");
+            env["LARP_DLSS_PATH"] = Path.Combine(Bin, "dlss");
+            env["LARP_FSR_PATH"] = Path.Combine(Bin, "fsr");
+            env["LARP_DS_TRIGGERS"] = "1";
+            env["LARP_PROMPTS"] = V("vil:prompts", "auto");
+            env["LARP_TRAINER"] = "1";
+            var controls = V("vil:controls", "auto");
+            if (controls != "auto") env["LARP_CONTROLS"] = controls;
+            if (V("vil:hdr", "0") == "1") env["LARP_HDR"] = "1";
+            if (V("vil:mfg_unlocker", "0") == "1") env["LARP_MFG_UNLOCKER"] = "1";
+            foreach (var d in new[] { CacheDir, DataDir, LogDir }) Directory.CreateDirectory(d);
+            return psi;
+        }
+
+        // ------------------------------------------------------------------ settings
+
+        /// <summary>The settings.ini larp writes with its defaults when there is none (made from
+        /// its own text at v1.1.11): written by the launcher when a setting is changed before the
+        /// first start, so the file has every option with its explanation from the start.</summary>
+        static string Template()
+        {
+            using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("larp-settings.ini"))
+            using (var r = new StreamReader(s, new UTF8Encoding(false)))
+                return r.ReadToEnd();
+        }
+
+        /// <summary>A launcher option: its key in vi-launcher.ini, the default.</summary>
+        static readonly (string Key, string Default)[] LauncherKeys =
+        {
+            ("console", "series-x"), ("controls", "auto"), ("prompts", "auto"), ("intro", "0"), ("hdr", "0"), ("mfg_unlocker", "0"),
+        };
+        static readonly (string Key, string Default)[] OptionKeys = { ("frame_rate", "60"), ("stream_budget", "default") };
+        static readonly (string Key, string Default)[] ControlKeys =
+        {
+            ("sensitivity", "1.0"), ("invert_y", "0"), ("wheel_invert", "0"), ("vehicle_auto_center", "1"), ("keyboard_driving", "0"),
+        };
+
+        /// <summary>Every value the page shows, by its name there: <c>larp:key</c> (settings.ini),
+        /// <c>opt:key</c> (options.ini), <c>ctl:key</c> (controls.ini), <c>vil:key</c> (vi-launcher.ini).
+        /// A key a file does not have is its default.</summary>
+        public static Dictionary<string, string> Read()
+        {
+            var map = new Dictionary<string, string>();
+            string text = null;
+            try { if (File.Exists(SettingsIni)) text = File.ReadAllText(SettingsIni); } catch { }
+            foreach (var (key, value) in Entries(text ?? Template())) map["larp:" + key] = value;
+            void Simple(string prefix, string file, (string Key, string Default)[] keys)
+            {
+                string body = null;
+                try { if (File.Exists(file)) body = File.ReadAllText(file); } catch { }
+                var have = Entries(body ?? "").GroupBy(e => e.Key.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Last().Value);
+                foreach (var (k, d) in keys) map[prefix + k] = have.TryGetValue(k, out var v) && v.Length > 0 ? v.ToLowerInvariant() : d;
+            }
+            Simple("opt:", OptionsIni, OptionKeys);
+            Simple("ctl:", ControlsIni, ControlKeys);
+            Simple("vil:", LauncherIni, LauncherKeys);
+            // controls.ini writes "1.0" and the like: shown as the nearest of the steps.
+            if (map.TryGetValue("ctl:sensitivity", out var sens) && double.TryParse(sens, NumberStyles.Float, CultureInfo.InvariantCulture, out var sv))
+                map["ctl:sensitivity"] = Sensitivities.OrderBy(x => Math.Abs(double.Parse(x, CultureInfo.InvariantCulture) - sv)).First();
+            return map;
+        }
+
+        static readonly string[] Sensitivities = { "0.25", "0.5", "0.75", "1.0", "1.25", "1.5", "2.0", "2.5", "3.0", "4.0" };
+
+        /// <summary>The <c>key = value</c> lines of an ini, in order (an inline comment left out).</summary>
+        static IEnumerable<(string Key, string Value)> Entries(string text)
+        {
+            foreach (var raw in text.TrimStart('﻿').Split('\n'))
+            {
+                var t = raw.Trim();
+                if (t.Length == 0 || t[0] == ';' || t[0] == '#' || t[0] == '[') continue;
+                var eq = t.IndexOf('=');
+                if (eq <= 0) continue;
+                var value = t.Substring(eq + 1);
+                var cut = value.IndexOfAny(new[] { ';', '#' });
+                if (cut >= 0) value = value.Substring(0, cut);
+                yield return (t.Substring(0, eq).Trim(), value.Trim());
+            }
+        }
+
+        /// <summary>Sets the values (null: back to the default) in their files, each line in place
+        /// with every comment kept; a file not there yet is made (settings.ini from larp's own
+        /// text, controls.ini from the package's example, so its keys are all there to see).</summary>
+        public static void Write(IDictionary<string, string> changes)
+        {
+            foreach (var group in changes.GroupBy(kv => kv.Key.Substring(0, kv.Key.IndexOf(':') + 1)))
+            {
+                string file, seed;
+                (string Key, string Default)[] defaults = null;
+                switch (group.Key)
+                {
+                    case "larp:":
+                        file = SettingsIni; seed = Template(); break;
+                    case "opt:":
+                        file = OptionsIni; seed = ""; defaults = OptionKeys; break;
+                    case "ctl:":
+                        file = ControlsIni;
+                        var example = Path.Combine(Home, "controls.example.ini");
+                        seed = File.Exists(example) ? File.ReadAllText(example) : "";
+                        defaults = ControlKeys; break;
+                    case "vil:":
+                        file = LauncherIni;
+                        seed = "; VI-Launcher's choices for starting the game on CNF (larp). The launcher writes them.\r\n";
+                        defaults = LauncherKeys; break;
+                    default: continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                var text = File.Exists(file) ? File.ReadAllText(file) : seed;
+                var lines = text.TrimStart('﻿').Replace("\r\n", "\n").Split('\n').ToList();
+                if (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+                foreach (var kv in group)
+                {
+                    var key = kv.Key.Substring(group.Key.Length);
+                    var value = kv.Value ?? (group.Key == "larp:" ? "default" : defaults?.FirstOrDefault(d => d.Key == key).Default ?? "");
+                    var at = lines.FindIndex(l =>
+                    {
+                        var t = l.Trim();
+                        if (t.Length == 0 || t[0] == ';' || t[0] == '#' || t[0] == '[') return false;
+                        var eq = t.IndexOf('=');
+                        return eq > 0 && t.Substring(0, eq).Trim().Equals(key, StringComparison.OrdinalIgnoreCase);
+                    });
+                    var line = key + " = " + value;
+                    if (at >= 0) lines[at] = line;
+                    else lines.Add(line);
+                }
+                var tmp = file + ".launcher.tmp";
+                File.WriteAllText(tmp, string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(false));
+                for (int tries = 0; ; tries++)
+                    try
+                    {
+                        if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+                        break;
+                    }
+                    catch when (tries < 5) { Thread.Sleep(60); }
+            }
+        }
+
+        /// <summary>Back to the defaults: settings.ini's options to `default`, the other files' keys
+        /// to theirs (key bindings in controls.ini stay).</summary>
+        public static Dictionary<string, string> Defaults(IEnumerable<string> vars) => vars.ToDictionary(v => v, v => (string)null);
+
+        // ------------------------------------------------------------------ the page
+
+        /// <summary>The page of settings: the rows the launcher knows by name, and every option of
+        /// settings.ini as larp describes it (its "Values:" line), its names in Russian where the
+        /// launcher has them.</summary>
+        public static MenuCatalog Catalog()
+        {
+            var c = new MenuCatalog();
+            c.Tabs.Add(new MenuTab { Id = 0, En = "Picture", Ru = "Изображение" });
+            c.Tabs.Add(new MenuTab { Id = 1, En = "Start", Ru = "Запуск" });
+            c.Tabs.Add(new MenuTab { Id = 2, En = "Controls", Ru = "Управление" });
+            c.Tabs.Add(new MenuTab { Id = 3, En = "Game graphics (untested by larp)", Ru = "Графика игры (экспериментально)" });
+
+            // Start: what a launch is made with.
+            Add(c, 1, "vil:console", "Console", "Консоль", false,
+                V("series-x", "Series X (more detail)", "Series X (больше деталей)"), V("series-s", "Series S (faster)", "Series S (быстрее)"));
+            Add(c, 1, "opt:frame_rate", "Frame-rate cap", "Ограничение кадров", false, V("30", "30"), V("40", "40"), V("60", "60"));
+            Add(c, 1, "opt:stream_budget", "Video memory for textures", "Видеопамять под текстуры", false,
+                new[] { V("default", "The game's own", "Как в игре") }.Concat(new[] { "1500", "2000", "2500", "3000", "3500", "4000", "5000" }.Select(n => V(n, n + " MB", n + " МБ"))).ToArray());
+            Add(c, 1, "vil:intro", "Intro videos", "Заставки при запуске", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+            Add(c, 1, "vil:hdr", "HDR10", "HDR10", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+            Add(c, 1, "vil:mfg_unlocker", "MFG Unlocker (frame generation on RTX 30)", "MFG Unlocker (генерация кадров на RTX 30)", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+
+            // Controls.
+            Add(c, 2, "vil:controls", "Mouse and keyboard", "Мышь и клавиатура", false,
+                V("auto", "Auto (pad when one is in)", "Авто (геймпад, если подключён)"), V("mnk", "Always", "Всегда"), V("pad", "Off (gamepad only)", "Выкл (только геймпад)"));
+            Add(c, 2, "vil:prompts", "Button prompts", "Подсказки кнопок", false,
+                V("auto", "Auto", "Авто"), V("keys", "Keyboard keys", "Клавиши клавиатуры"), V("xbox", "Xbox"), V("playstation", "PlayStation"));
+            Add(c, 2, "ctl:sensitivity", "Mouse sensitivity", "Чувствительность мыши", false, Sensitivities.Select(s => V(s, s)).ToArray());
+            Add(c, 2, "ctl:invert_y", "Invert mouse Y", "Инверсия мыши по вертикали", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+            Add(c, 2, "ctl:wheel_invert", "Invert the wheel", "Инверсия колёсика", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+            Add(c, 2, "ctl:vehicle_auto_center", "Vehicle camera centres itself", "Камера в машине возвращается за спину", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+            Add(c, 2, "ctl:keyboard_driving", "Keyboard driving (W gas, S brake)", "Езда с клавиатуры (W газ, S тормоз)", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
+
+            // settings.ini, as larp describes it.
+            string section = null, label = null, valuesLine = null;
+            foreach (var raw in Template().Replace("\r\n", "\n").Split('\n').Concat(ReadSettingsLines()))
+            {
+                var t = raw.Trim();
+                if (t.StartsWith("[") && t.EndsWith("]")) { section = t.Trim('[', ']'); label = valuesLine = null; continue; }
+                if (t.StartsWith("; Values:")) { valuesLine = t.Substring(9).Trim(); continue; }
+                if (t.StartsWith("; ") && label == null && !t.StartsWith("; Values")) { label = t.Substring(2); continue; }
+                if (t.Length == 0) { label = valuesLine = null; continue; }
+                if (t.StartsWith(";")) continue;
+                var eq = t.IndexOf('=');
+                if (eq <= 0 || valuesLine == null || label == null) { label = valuesLine = null; continue; }
+                var key = t.Substring(0, eq).Trim();
+                var tab = section == "picture" ? 0 : section == "untested" ? 3 : -1;
+                if (tab >= 0 && !Hidden.Contains(key) && !c.Items.Any(i => i.Var == "larp:" + key))
+                {
+                    var values = ParseValues(valuesLine);
+                    if (values.Count > 1)
+                    {
+                        var name = label.Split(new[] { ". " }, 2, StringSplitOptions.None)[0].TrimEnd('.');
+                        var m = new MenuSetting { Var = "larp:" + key, Tab = tab, En = name, Ru = RuNames.TryGetValue(key, out var ru) ? ru : name, Live = true };
+                        foreach (var v in values) m.Values.Add(new MenuValue { Value = v, En = ValueEn(v), Ru = ValueRu(v) });
+                        c.Items.Add(m);
+                    }
+                }
+                label = valuesLine = null;
+            }
+            return c;
+        }
+
+        /// <summary>The installed settings.ini too: a newer larp may have options the launcher's copy of its text has not.</summary>
+        static IEnumerable<string> ReadSettingsLines()
+        {
+            try { return File.Exists(SettingsIni) ? File.ReadAllText(SettingsIni).Replace("\r\n", "\n").Split('\n') : new string[0]; }
+            catch { return new string[0]; }
+        }
+
+        /// <summary>Not on the page: the frame-rate cap is options.ini's (it wins, as series-*.cmd
+        /// pass it), the language has no Russian, the folder is a path.</summary>
+        static readonly HashSet<string> Hidden = new HashSet<string> { "frame_rate", "language", "pipeline_cache_dir" };
+
+        static MenuValue V(string value, string en, string ru = null) => new MenuValue { Value = value, En = en, Ru = ru ?? en };
+
+        static void Add(MenuCatalog c, int tab, string var, string en, string ru, bool toggle, params MenuValue[] values)
+        {
+            var m = new MenuSetting { Var = var, Tab = tab, En = en, Ru = ru, IsToggle = toggle, Live = false };
+            m.Values.AddRange(values);
+            c.Items.Add(m);
+        }
+
+        /// <summary>"default, off, 0.1, …" or "default, 0 to 30": the values, `default` first.</summary>
+        static List<string> ParseValues(string line)
+        {
+            var cut = line.IndexOf(". ", StringComparison.Ordinal);
+            var list = (cut >= 0 ? line.Substring(0, cut) : line.TrimEnd('.'));
+            var values = new List<string>();
+            foreach (var part in list.Split(','))
+            {
+                var p = part.Trim();
+                var m = Regex.Match(p, @"^(-?\d+) to (-?\d+)$");
+                if (m.Success)
+                {
+                    int a = int.Parse(m.Groups[1].Value), b = int.Parse(m.Groups[2].Value);
+                    for (int i = a; i <= b && values.Count < 64; i++) values.Add(i.ToString(CultureInfo.InvariantCulture));
+                }
+                else if (p.StartsWith("default")) { if (!values.Contains("default")) values.Insert(0, "default"); }
+                else if (p.Length > 0 && !p.Contains("path")) values.Add(p);
+            }
+            return values;
+        }
+
+        static readonly Dictionary<string, (string En, string Ru)> ValueNames = new Dictionary<string, (string, string)>
+        {
+            ["default"] = ("Default", "По умолчанию"),
+            ["off"] = ("Off", "Выкл"),
+            ["on"] = ("On", "Вкл"),
+            ["boost"] = ("On + Boost", "Вкл + Boost"),
+            ["low"] = ("Low", "Низкое"),
+            ["medium"] = ("Medium", "Среднее"),
+            ["high"] = ("High", "Высокое"),
+            ["ultra"] = ("Ultra", "Ультра"),
+            ["dlss"] = ("DLSS", "DLSS"),
+            ["fsr"] = ("FSR", "FSR"),
+            ["dittosr"] = ("DittoSR", "DittoSR"),
+            ["ditto"] = ("DittoSR", "DittoSR"),
+            ["mvfg"] = ("MVFG", "MVFG"),
+            ["native"] = ("Native (DLAA)", "Родное (DLAA)"),
+            ["ultra quality"] = ("Ultra quality", "Ультра качество"),
+            ["quality"] = ("Quality", "Качество"),
+            ["balanced"] = ("Balanced", "Баланс"),
+            ["performance"] = ("Performance", "Производительность"),
+            ["ultra performance"] = ("Ultra performance", "Макс. производительность"),
+            ["full"] = ("Full", "Полная"),
+            ["1 level down"] = ("1 level down", "На 1 уровень ниже"),
+            ["2 levels down"] = ("2 levels down", "На 2 уровня ниже"),
+            ["centered"] = ("Centred", "По центру"),
+            ["screen edges"] = ("Screen edges", "По краям экрана"),
+        };
+
+        static string ValueEn(string v) => ValueNames.TryGetValue(v, out var n) ? n.En : v;
+        static string ValueRu(string v) => ValueNames.TryGetValue(v, out var n) ? n.Ru : v;
+
+        static readonly Dictionary<string, string> RuNames = new Dictionary<string, string>
+        {
+            ["resolution"] = "Разрешение",
+            ["upscaler"] = "Апскейлер",
+            ["upscaler_mode"] = "Режим апскейлера",
+            ["upscaler_sharpening"] = "Резкость апскейлера",
+            ["hud_placement"] = "Положение радара (ультраширокие)",
+            ["hud_scale"] = "Размер радара",
+            ["exposure"] = "Экспозиция (EV)",
+            ["frame_generation"] = "Генерация кадров",
+            ["frame_generator"] = "Чем генерировать кадры",
+            ["reflex"] = "NVIDIA Reflex",
+            ["texture_detail"] = "Детализация текстур",
+            ["nvapi_cvv"] = "NVAPI CPU-Visible VRAM",
+            ["first_person"] = "Вид от первого лица",
+            ["scaling_mode"] = "Масштаб рендера (игры)",
+            ["taa"] = "Временное сглаживание (TAA)",
+            ["motion_blur"] = "Размытие в движении",
+            ["motion_blur_limit"] = "Предел размытия",
+            ["motion_blur_scale"] = "Сила размытия",
+            ["gamma"] = "Гамма",
+            ["sync_interval"] = "Интервал синхронизации",
+            ["desired_fps"] = "Желаемые кадры в секунду",
+            ["directional_shadow_quality"] = "Тени от солнца",
+            ["global_illumination_quality"] = "Глобальное освещение",
+            ["graphics_quality_preset"] = "Общий пресет графики",
+            ["lighting_quality"] = "Освещение",
+            ["local_shadow_quality"] = "Тени от ламп",
+            ["mirror_quality"] = "Зеркала",
+            ["particle_quality"] = "Частицы",
+            ["reflection_quality"] = "Отражения",
+            ["subsurface_scatter_quality"] = "Подповерхностное рассеивание",
+            ["tessellation"] = "Тесселяция",
+            ["texture_quality"] = "Качество текстур",
+            ["volumetrics_quality"] = "Объёмные эффекты",
+            ["water_quality"] = "Вода",
+            ["async_compute_enabled"] = "Асинхронные вычисления",
+            ["bvh_quality"] = "Качество BVH (трассировка)",
+            ["damage_models_enabled"] = "Модели повреждений",
+            ["decal_quality"] = "Декали",
+            ["grass_lod"] = "Дальность травы",
+            ["hair_simulation_quality"] = "Симуляция волос",
+            ["lod_scale"] = "Дальность детализации (LOD)",
+            ["texture_streaming_quality"] = "Подгрузка текстур",
+            ["ped_max_texture_quality"] = "Текстуры людей",
+            ["pom_quality"] = "Рельеф поверхностей (POM)",
+            ["rt_directional_shadows"] = "RT-тени от солнца",
+            ["rt_local_shadows"] = "RT-тени от ламп",
+            ["shadow_soft_shadows"] = "Мягкие тени",
+            ["shadow_grass_shadows"] = "Тени травы",
+            ["shadow_long_shadows"] = "Длинные тени",
+            ["shadow_particle_shadows"] = "Тени частиц",
+            ["sharpen_intensity"] = "Резкость (игры)",
+            ["tree_quality"] = "Деревья",
+            ["vehicle_max_texture_quality"] = "Текстуры машин",
+            ["volumetrics_lighting_quality"] = "Объёмный свет",
+            ["water_reflection_ssr"] = "Отражения в воде (SSR)",
+            ["weapon_max_texture_quality"] = "Текстуры оружия",
+            ["vrs_enabled"] = "Переменная частота затенения (VRS)",
+            ["manual_mip_bias"] = "Сдвиг MIP-уровней",
+        };
+    }
+}
