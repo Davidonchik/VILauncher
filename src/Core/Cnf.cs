@@ -476,7 +476,11 @@ namespace VILauncher.Core
             // Start: what a launch is made with.
             Add(c, 1, "vil:console", "Console", "Консоль", false,
                 V("series-x", "Series X (more detail)", "Series X (больше деталей)"), V("series-s", "Series S (faster)", "Series S (быстрее)"));
-            Add(c, 1, "opt:frame_rate", "Frame-rate cap", "Ограничение кадров", false, V("30", "30"), V("40", "40"), V("60", "60"));
+            Add(c, 1, "opt:frame_rate", "Frame-rate cap", "Ограничение кадров", false, V("30", "30"), V("40", "40"), V("60", "60"),
+                // larp's own menu stops at 60; LARP_FRAME_RATE takes 1 to 1000. The game was made for 30/60:
+                // above that its clock steps finer than it was tested with.
+                V("90", "90 (experimental)", "90 (экспериментально)"), V("120", "120 (experimental)", "120 (экспериментально)"),
+                V("144", "144 (experimental)", "144 (экспериментально)"));
             Add(c, 1, "opt:stream_budget", "Video memory for textures", "Видеопамять под текстуры", false,
                 new[] { V("default", "The game's own", "Как в игре") }.Concat(new[] { "1500", "2000", "2500", "3000", "3500", "4000", "5000" }.Select(n => V(n, n + " MB", n + " МБ"))).ToArray());
             Add(c, 1, "vil:intro", "Intro videos", "Заставки при запуске", true, V("0", "Off", "Выкл"), V("1", "On", "Вкл"));
