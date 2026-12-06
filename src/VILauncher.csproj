@@ -14,7 +14,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>VI-Launcher</AssemblyName>
     <RootNamespace>VILauncher</RootNamespace>
-    <Version>2.0.1.12</Version>
+    <Version>2.0.1.13</Version>
     <Product>VI-Launcher</Product>
     <Description>Launcher for GTA VI on Darner</Description>
     <Copyright>GPL-3.0-or-later</Copyright>
@@ -59,6 +59,8 @@
     <EmbeddedResource Include="Assets\larp-settings.ini" LogicalName="larp-settings.ini" />
     <EmbeddedResource Include="..\patches\victory-nvidia\vi-ui.patch" LogicalName="vi-ui.patch" />
     <EmbeddedResource Include="..\patches\victory-nvidia\base.txt" LogicalName="vi-ui-base.txt" />
+    <EmbeddedResource Include="..\patches\larp\vi-ui.patch" LogicalName="larp-vi-ui.patch" />
+    <EmbeddedResource Include="..\patches\larp\base.txt" LogicalName="larp-vi-ui-base.txt" />
     <EmbeddedResource Include="Assets\Backgrounds\*.jpg">
       <LogicalName>bg_%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>

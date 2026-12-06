@@ -1,0 +1,2866 @@
+diff --git a/crates/larp-core/src/i18n.rs b/crates/larp-core/src/i18n.rs
+index f3f500d..e95541c 100644
+--- a/crates/larp-core/src/i18n.rs
++++ b/crates/larp-core/src/i18n.rs
+@@ -280,7 +280,7 @@ mod tests {
+     #[test]
+     fn every_catalog_is_sorted_unique_complete_and_keeps_english_placeholders() {
+         let english = &CATALOGS[ENGLISH];
+-        assert_eq!(CATALOGS.len(), 9, "expected 9 bundled languages");
++        assert_eq!(CATALOGS.len(), 10, "expected 10 bundled languages (VI-Launcher adds ru)");
+         let mut seen_names = Vec::<&str>::new();
+         for locale in CATALOGS {
+             for id in std::iter::once(locale.tag).chain(locale.aliases.iter().copied()) {
+@@ -299,9 +299,13 @@ mod tests {
+                     pair[1].0
+                 );
+             }
++            // VI-Launcher's own words (`vi.*`) are in English and Russian only; the others fall
++            // back to English for them.
++            let ours = english.messages.iter().filter(|(k, _)| k.starts_with("vi.")).count();
++            let has_ours = locale.messages.iter().any(|(k, _)| k.starts_with("vi."));
+             assert_eq!(
+                 locale.messages.len(),
+-                english.messages.len(),
++                english.messages.len() - if has_ours { 0 } else { ours },
+                 "{}: must translate every English key (got {} of {})",
+                 locale.tag,
+                 locale.messages.len(),
+diff --git a/crates/larp-game/src/settings.rs b/crates/larp-game/src/settings.rs
+index 9dea0ba..4c18ad5 100644
+--- a/crates/larp-game/src/settings.rs
++++ b/crates/larp-game/src/settings.rs
+@@ -231,6 +231,7 @@ pub const SETTINGS: &[Setting] = &[
+             c("zh-TW", 6.0),
+             c("es", 7.0),
+             c("pt-BR", 8.0),
++            c("ru", 9.0),
+         ],
+         when: When::Now,
+         env: Some("LARP_LANGUAGE"),
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 0107373..69e0351 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -13358,6 +13358,10 @@ impl Meter {
+                 }
+             }
+         }
++        // A launcher's name for the window (`LARP_VI_WINDOW_TITLE`, VI-Launcher): kept as it is.
++        if std::env::var_os("LARP_VI_WINDOW_TITLE").is_some_and(|t| !t.is_empty()) {
++            return;
++        }
+         if self.caption.is_none() {
+             // The window's own text, read without a message.
+             let mut buffer = vec![0u16; 512];
+diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
+index 03435fb..ea74e31 100644
+--- a/crates/larp-gpu/src/overlay.rs
++++ b/crates/larp-gpu/src/overlay.rs
+@@ -207,9 +207,45 @@ pub fn show(panel: Panel) {
+ /// Shows in the middle, from the next present on, the picture `painter`
+ /// paints for the output (called again on each show and output change).
+ pub fn show_painted(painter: Painter) {
++    PAINTED_RIGHT.store(false, Ordering::Release);
+     put_content(Place::Middle, Content::Painted(painter));
+ }
+ 
++/// As [`show_painted`], the picture at the right edge of the title's picture
++/// (VI-Launcher's card: only its strip is painted, not the whole output).
++pub fn show_painted_right(painter: Painter) {
++    PAINTED_RIGHT.store(true, Ordering::Release);
++    put_content(Place::Middle, Content::Painted(painter));
++}
++
++/// The middle's painted picture goes at the right edge, not in the middle.
++static PAINTED_RIGHT: AtomicBool = AtomicBool::new(false);
++
++/// Where the middle's painted picture is, and how the window squeezed it: its left edge and
++/// top on the output, the output's size, and the factors the picture was drawn at (for a mouse
++/// over it, whose coordinates must be divided by the same factors).
++#[derive(Clone, Copy, Debug)]
++pub struct PaintedPlace {
++    pub x: u32,
++    pub y: u32,
++    pub out_w: u32,
++    pub out_h: u32,
++    pub fx: f32,
++    pub fy: f32,
++}
++
++pub fn painted_place() -> PaintedPlace {
++    *PAINTED_PLACE.lock().unwrap_or_else(|e| e.into_inner())
++}
++static PAINTED_PLACE: Mutex<PaintedPlace> = Mutex::new(PaintedPlace {
++    x: 0,
++    y: 0,
++    out_w: 0,
++    out_h: 0,
++    fx: 1.0,
++    fy: 1.0,
++});
++
+ /// Shows no panel in the middle from the next present on.
+ pub fn hide() {
+     take_away(Place::Middle);
+@@ -1099,7 +1135,23 @@ mod copy {
+         if f.Width > width || f.Height > height {
+             return None;
+         }
+-        let at = ((width - f.Width) / 2, (height - f.Height) / 2);
++        let sq = super::squeeze_of(width, height);
++        let (fx, fy) = (sq.0 as f32 / 4096.0, sq.1 as f32 / 4096.0);
++        let at = if super::PAINTED_RIGHT.load(std::sync::atomic::Ordering::Acquire) {
++            // The right edge of the title's picture (narrower than the output on a wider monitor).
++            let right = ((width as f32 * (1.0 + fx) / 2.0).round() as u32).min(width);
++            (right.saturating_sub(f.Width), (height - f.Height) / 2)
++        } else {
++            ((width - f.Width) / 2, (height - f.Height) / 2)
++        };
++        *super::PAINTED_PLACE.lock().unwrap_or_else(|e| e.into_inner()) = super::PaintedPlace {
++            x: at.0,
++            y: at.1,
++            out_w: width,
++            out_h: height,
++            fx,
++            fy,
++        };
+         super::blend::draw(host, list, back, format, (width, height), buffer, f.RowPitch, at, (f.Width, f.Height))
+             .then(|| buffer.clone())
+     }
+diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
+index 3af2d73..5692201 100644
+--- a/crates/larp-gpu/src/overlay/perf.rs
++++ b/crates/larp-gpu/src/overlay/perf.rs
+@@ -8,7 +8,7 @@
+ //! process's and the card's memory (the card's as use / the limit of the
+ //! kept textures / budget), what of the card's memory each of the layer's
+ //! pools holds (`crate::hostmem`), and the host pipelines made and being
+-//! made. Toggled with F9 (`larp_hle`'s
++//! made. Toggled with F2 (or F9) (`larp_hle`'s
+ //! gameinput), shown from the start with `LARP_PERF_OVERLAY=1`. The
+ //! settings menu, in the middle, shows beside it.
+ //!
+diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
+index 25b5dfa..56f7436 100644
+--- a/crates/larp-hle/src/modules/gameinput.rs
++++ b/crates/larp-hle/src/modules/gameinput.rs
+@@ -333,16 +333,17 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
+     }
+ }
+ 
+-/// The performance panel's key, F9 (`larp_gpu::overlay::perf`): each
+-/// press shows or hides the panel. The title is not given the key.
++/// The performance panel's keys, F2 (as Darner's) and F9 (`larp_gpu::overlay::perf`):
++/// each press shows or hides the panel. The title is not given the keys.
+ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
++    const F2: u8 = 0x71;
+     const F9: u8 = 0x78;
+     static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+-    let held = keys.iter().any(|k| k.virtual_key == F9);
++    let held = keys.iter().any(|k| k.virtual_key == F2 || k.virtual_key == F9);
+     if HELD.swap(held, Ordering::Relaxed) != held && held {
+         larp_gpu::overlay::perf::toggle();
+     }
+-    keys.retain(|k| k.virtual_key != F9);
++    keys.retain(|k| k.virtual_key != F2 && k.virtual_key != F9);
+     keys
+ }
+ 
+@@ -380,8 +381,10 @@ fn menu_input(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> bool {
+     // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down,
+     // Q and E (the tabs of the new look), Space and F (back to the default:
+     // the row, the tab).
+-    const KEYS: [(u8, u32); 15] = [
++    const KEYS: [(u8, u32); 16] = [
+         (0x79, menu::TOGGLE),
++        // F1 too, as VI-Launcher's menu on Darner opens.
++        (0x70, menu::TOGGLE),
+         (0x76, menu::FIRST_PERSON),
+         (0x26, menu::UP),
+         (0x28, menu::DOWN),
+diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
+index 26a8aa0..6d5e16a 100644
+--- a/crates/larp-hle/src/modules/gameinput/mouse.rs
++++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
+@@ -1010,6 +1010,14 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
+         .map_err(|e| e.to_string())
+ }
+ 
++/// The wheel turned over the settings menu since it was last read (120 a notch, up positive).
++static MENU_WHEEL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
++
++/// The wheel's turns over the settings menu since the last call.
++pub(crate) fn take_menu_wheel() -> i32 {
++    MENU_WHEEL.swap(0, Ordering::Relaxed)
++}
++
+ pub(crate) fn controls_path() -> PathBuf {
+     store().lock().unwrap_or_else(|e| e.into_inner()).path.clone()
+ }
+@@ -1684,6 +1692,12 @@ pub fn handle_window_message(
+     };
+     use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+ 
++    // VI-Launcher's menu: the wheel is its list's, before the map's path and before the
++    // mouse-and-keyboard switch (the menu can be read by the mouse with the pad in play).
++    if crate::settings::is_open() && message == wm::WM_MOUSEWHEEL {
++        MENU_WHEEL.fetch_add(i32::from(((wparam >> 16) as u16) as i16), Ordering::Relaxed);
++        return true;
++    }
+     if !mnk_enabled() {
+         if CAPTURED.load(Ordering::Relaxed) {
+             set_capture(hwnd, false);
+@@ -1777,6 +1791,10 @@ pub fn handle_window_message(
+             false
+         }
+         wm::WM_RBUTTONDOWN => {
++            // The settings menu's: back (VI-Launcher's look reads the button itself).
++            if crate::settings::is_open() {
++                return false;
++            }
+             MOUSE_BUTTONS.fetch_or(MB_RIGHT, Ordering::Relaxed);
+             false
+         }
+@@ -1840,7 +1858,7 @@ pub fn handle_window_message(
+             // F6 toggles cursor capture, F8 cycles vehicle camera auto-center when hooked,
+             // and '[' / ']' adjust look sensitivity live.
+             let is_repeat = (lparam & (1 << 30)) != 0;
+-            if wparam == 0x79 /* VK_F10 */ {
++            if wparam == 0x79 /* VK_F10 */ || wparam == 0x70 /* VK_F1, VI-Launcher's menu key */ {
+                 set_capture(hwnd, false);
+             } else if !is_repeat
+                 && !crate::settings::is_open()
+diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
+index 52943c7..5fdc2f9 100644
+--- a/crates/larp-hle/src/modules/lifecycle.rs
++++ b/crates/larp-hle/src/modules/lifecycle.rs
+@@ -245,9 +245,48 @@ fn hook(hwnd: HWND) {
+         wm::SetWindowLongPtrW(hwnd, wm::GWLP_WNDPROC, window_proc as *const () as isize);
+     }
+     super::theme::apply(hwnd);
++    dress(hwnd);
+     detach_ime(hwnd);
+ }
+ 
++/// VI-Launcher's look for the title's window, as on Darner: its icon (`LARP_VI_WINDOW_ICON`, an
++/// .ico file), its name (`LARP_VI_WINDOW_TITLE`, kept without the frame numbers) and a dark
++/// caption and border in the launcher's colours (Windows 11; Windows 10 takes the dark mode only).
++fn dress(hwnd: HWND) {
++    use std::os::windows::ffi::OsStrExt;
++    use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
++    let Some(path) = std::env::var_os("LARP_VI_WINDOW_ICON").filter(|p| !p.is_empty()) else { return };
++    // SAFETY: plain calls on a window this thread just created; the attributes are given the
++    // 4-byte values they document.
++    unsafe {
++        if !wm::GetParent(hwnd).is_null() {
++            return;
++        }
++        let wide: Vec<u16> = path.encode_wide().chain(Some(0)).collect();
++        for (which, cx, cy) in [(wm::ICON_BIG, wm::SM_CXICON, wm::SM_CYICON), (wm::ICON_SMALL, wm::SM_CXSMICON, wm::SM_CYSMICON)] {
++            let icon = wm::LoadImageW(
++                std::ptr::null_mut(),
++                wide.as_ptr(),
++                wm::IMAGE_ICON,
++                wm::GetSystemMetrics(cx),
++                wm::GetSystemMetrics(cy),
++                wm::LR_LOADFROMFILE,
++            );
++            if !icon.is_null() {
++                wm::SendMessageW(hwnd, wm::WM_SETICON, which as usize, icon as isize);
++            }
++        }
++        if let Some(title) = std::env::var_os("LARP_VI_WINDOW_TITLE").filter(|t| !t.is_empty()) {
++            let wide: Vec<u16> = title.encode_wide().chain(Some(0)).collect();
++            wm::SetWindowTextW(hwnd, wide.as_ptr());
++        }
++        // Dark mode, round corners, caption #07080F, text white, border #FF3D9A (COLORREF: 0xBBGGRR).
++        for (attribute, value) in [(20u32, 1u32), (33, 2), (35, 0x000F_0807), (36, 0x00FF_FFFF), (34, 0x009A_3DFF)] {
++            DwmSetWindowAttribute(hwnd, attribute, (&raw const value).cast(), 4);
++        }
++    }
++}
++
+ /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,
+ /// Sogou, etc.) never pop up candidate boxes or intercept WASD/Shift keys
+ /// during gameplay. Opt out with `LARP_IME_DETACH=0`.
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 2d3f9c3..b462d67 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -366,8 +366,8 @@ fn ours(target: Target, value: Option<f64>) {
+         Target::NvapiCvv => larp_gpu::nvapi::ask(value.is_some_and(|v| v >= 0.5)),
+         Target::FirstPerson => crate::firstperson::set(value == Some(1.0)),
+         Target::Language => {
+-            const LANG_TAGS: [&str; 9] =
+-                ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR"];
++            const LANG_TAGS: [&str; 10] =
++                ["en", "de", "fr", "pl", "tr", "zh-CN", "zh-TW", "es", "pt-BR", "ru"];
+             let tag = match value {
+                 Some(v) if v >= 0.0 => LANG_TAGS.get(v as usize).copied(),
+                 _ => None,
+diff --git a/crates/larp-hle/src/settings/extra.rs b/crates/larp-hle/src/settings/extra.rs
+index 7b7206b..40cb5a3 100644
+--- a/crates/larp-hle/src/settings/extra.rs
++++ b/crates/larp-hle/src/settings/extra.rs
+@@ -221,12 +221,7 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
+             }
+         }
+     }
+-    if o.key == "display_mode" {
+-        // Also at once, as Alt+Enter does.
+-        let now = larp_gpu::set_borderless(value == "borderless");
+-        println!("settings       menu: display_mode -> {}{}", name(o.values[to].1), if now { "" } else { " at the next start" });
+-        return;
+-    }
++    // Every start option waits for Save and restart; Alt+Enter still switches at once.
+     println!("settings       menu: {} at the next start -> {}", o.key, name(o.values[to].1));
+ }
+ 
+diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
+index 7d1bc9b..4d97b60 100644
+--- a/crates/larp-hle/src/settings/look.rs
++++ b/crates/larp-hle/src/settings/look.rs
+@@ -23,6 +23,9 @@ use crate::modules::gameinput::mouse;
+ use super::State;
+ use super::menu::{self, BACK, CONFIRM, DOWN, LEFT, NEXT_PAGE, PREV_PAGE, RESET, RESET_ALL, RIGHT, UP};
+ 
++/// VI-Launcher's look (its F1 menu on Darner), over the rows and presses of this one.
++mod vi;
++
+ /// Where the cursor is in the new look.
+ #[derive(Default)]
+ pub(super) struct Place {
+@@ -36,6 +39,10 @@ pub(super) struct Place {
+     pub(super) choosing: Option<usize>,
+     /// The last input came from a pad: its buttons are shown at the foot.
+     pub(super) pad: bool,
++    /// One of the buttons at the foot has the focus (VI's look): 0 save and restart, 1 close.
++    pub(super) button: Option<usize>,
++    /// The tabs have the focus (VI's look, as Darner's: up from the first line).
++    pub(super) tabs_focus: bool,
+ }
+ 
+ /// A row of a tab: an option (an index into the state's) or the menu's style.
+@@ -115,6 +122,49 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
+     ),
+ ];
+ 
++/// VI-Launcher's tabs, as its F1 menu on Darner has them: picture, display, controls,
++/// system; every other option (the untested ones too) under "advanced", by section. A
++/// section without a title shows no heading.
++const VI_LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
++    (
++        "vi.tab.picture",
++        &[(
++            "",
++            &[
++                "+graphics_preset",
++                "upscaler",
++                "upscaler_mode",
++                "scaling_mode",
++                "upscaler_sharpening",
++                "frame_generation",
++                "frame_generator",
++                "+fg_backend",
++                "+mfg_unlocker",
++                "reflex",
++                "taa",
++                "texture_detail",
++                "gamma",
++                "exposure",
++                "motion_blur",
++                "motion_blur_limit",
++                "motion_blur_scale",
++            ],
++        )],
++    ),
++    (
++        "vi.tab.display",
++        &[("", &["*console", "+display_mode", "resolution", "frame_rate", "sync_interval", "+stretch", "hud_placement", "hud_scale", "first_person"])],
++    ),
++    (
++        "vi.tab.controls",
++        &[("", &["+controls", "+sensitivity", "+invert_y", "+wheel_invert", "+vehicle_auto_center", "*keyboard_driving", "+prompts", "+ds_triggers"])],
++    ),
++    (
++        "vi.tab.system",
++        &[("", &["language", "+perf_overlay", "+advisor", "+stream_budget", "+card_budget", "*heap", "nvapi_cvv", "*see", "*restart"])],
++    ),
++];
++
+ /// The untested options' tabs, by their keys.
+ const UNTESTED_TABS: [&str; 4] = ["look.tab.quality", "look.tab.shadows", "look.tab.textures", "look.tab.water"];
+ 
+@@ -140,7 +190,8 @@ fn untested_tab(key: &str) -> usize {
+ fn tabs(s: &State) -> Vec<Tab> {
+     let find = |key: &str| s.opts.iter().position(|o| o.def.key == key);
+     let mut placed = vec![false; s.opts.len()];
+-    let mut tabs: Vec<Tab> = LAYOUT
++    let vi = vi_look();
++    let mut tabs: Vec<Tab> = if vi { VI_LAYOUT } else { LAYOUT }
+         .iter()
+         .map(|(name, sections)| Tab {
+             name,
+@@ -152,7 +203,8 @@ fn tabs(s: &State) -> Vec<Tab> {
+                         .iter()
+                         .filter_map(|&k| {
+                             if k == "*style" {
+-                                return Some(Item::Style);
++                                // The VI look has no classic panel to switch to.
++                                return (!vi_look()).then_some(Item::Style);
+                             }
+                             if k == "*see" {
+                                 return Some(Item::See);
+@@ -189,15 +241,24 @@ fn tabs(s: &State) -> Vec<Tab> {
+         .filter(|&o| !placed[o] && s.opts[o].def.page == Page::Picture)
+         .map(Item::Opt)
+         .collect();
+-    tabs[0].sections.push(Section { title: "look.section.other", items: other });
+     let mut untested: Vec<Vec<Item>> = vec![Vec::new(); UNTESTED_TABS.len()];
+     for (o, opt) in s.opts.iter().enumerate() {
+         if opt.def.page == Page::Untested {
+             untested[untested_tab(opt.def.key)].push(Item::Opt(o));
+         }
+     }
+-    for (name, items) in UNTESTED_TABS.iter().zip(untested) {
+-        tabs.push(Tab { name, sections: vec![Section { title: "look.section.untested", items }] });
++    if vi {
++        // One tab for the rest: the options this layout does not name, then the untested by kind.
++        let mut sections = vec![Section { title: "look.section.other", items: other }];
++        for (name, items) in UNTESTED_TABS.iter().zip(untested) {
++            sections.push(Section { title: name, items });
++        }
++        tabs.push(Tab { name: "vi.tab.advanced", sections });
++    } else {
++        tabs[0].sections.push(Section { title: "look.section.other", items: other });
++        for (name, items) in UNTESTED_TABS.iter().zip(untested) {
++            tabs.push(Tab { name, sections: vec![Section { title: "look.section.untested", items }] });
++        }
+     }
+     for t in &mut tabs {
+         t.sections.retain(|s| !s.items.is_empty());
+@@ -316,10 +377,70 @@ pub(super) fn act_on(s: &mut State, act: u32) {
+         }
+         return;
+     }
++    // Tabs, from wherever the focus is, as Darner's Page Up/Down, Tab and Q/E.
++    if act & PREV_PAGE != 0 {
++        s.menu.look.tab = (tab + n - 1) % n;
++        return;
++    }
++    if act & NEXT_PAGE != 0 {
++        s.menu.look.tab = (tab + 1) % n;
++        return;
++    }
++    let vi = vi_look();
++    // VI's look, as Darner's: the tabs have the focus; left and right change the tab, down or
++    // Enter go to the list.
++    if vi && s.menu.look.tabs_focus {
++        s.menu.look.button = None;
++        if act & (LEFT | PREV_PAGE) != 0 {
++            s.menu.look.tab = (tab + n - 1) % n;
++        } else if act & (RIGHT | NEXT_PAGE) != 0 {
++            s.menu.look.tab = (tab + 1) % n;
++        } else if act & (DOWN | CONFIRM) != 0 {
++            s.menu.look.tabs_focus = false;
++        } else if act & BACK != 0 {
++            s.menu.look.tabs_focus = false;
++            menu::close(s);
++        }
++        return;
++    }
++    // VI's look: the buttons at the foot, under the list.
++    if let Some(b) = s.menu.look.button {
++        if act & UP != 0 {
++            s.menu.look.button = None;
++            s.menu.look.row[tab] = list.len().saturating_sub(1);
++        } else if act & DOWN != 0 {
++            // The end of the menu, as Darner's: nothing further down.
++        } else if act & (LEFT | RIGHT) != 0 {
++            s.menu.look.button = Some(1 - b.min(1));
++        } else if act & PREV_PAGE != 0 {
++            s.menu.look.tab = (tab + n - 1) % n;
++        } else if act & NEXT_PAGE != 0 {
++            s.menu.look.tab = (tab + 1) % n;
++        } else if act & CONFIRM != 0 {
++            if b == 0 {
++                save_and_restart(s);
++            } else {
++                s.menu.look.button = None;
++                menu::close(s);
++            }
++        } else if act & BACK != 0 {
++            s.menu.look.button = None;
++            menu::close(s);
++        }
++        return;
++    }
+     if act & UP != 0 {
+-        s.menu.look.row[tab] = (at + list.len() - 1) % list.len();
++        if vi && at == 0 {
++            s.menu.look.tabs_focus = true;
++        } else {
++            s.menu.look.row[tab] = if vi { at.saturating_sub(1) } else { (at + list.len() - 1) % list.len() };
++        }
+     } else if act & DOWN != 0 {
+-        s.menu.look.row[tab] = (at + 1) % list.len();
++        if vi && at + 1 >= list.len() {
++            s.menu.look.button = Some(0);
++        } else {
++            s.menu.look.row[tab] = (at + 1) % list.len();
++        }
+     } else if act & PREV_PAGE != 0 {
+         s.menu.look.tab = (tab + n - 1) % n;
+     } else if act & NEXT_PAGE != 0 {
+@@ -327,6 +448,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
+     } else if act & RESET_ALL != 0 {
+         s.menu.look.ask_reset = true;
+     } else if act & CONFIRM != 0
++        && !vi
+         && let Some((n, now)) = list.get(at).and_then(|i| values_of(s, i))
+         && n > 2
+     {
+@@ -463,6 +585,10 @@ struct View {
+     foot_note: Option<String>,
+     pad: bool,
+     ask_reset: bool,
++    /// The button at the foot with the focus (VI's look).
++    button: Option<usize>,
++    /// The tabs have the focus (VI's look).
++    tabs_focus: bool,
+     see: u8,
+     /// The text's own scale (letters and button prompts, not the layout).
+     text: f32,
+@@ -478,10 +604,30 @@ struct Words {
+     reset_text: String,
+     yes: String,
+     no: String,
++    save_restart: String,
++    close: String,
+ }
+ 
+ fn upper(text: &str, chinese: bool) -> String {
+-    if chinese { text.to_owned() } else { text.to_uppercase() }
++    // VI's look writes as a sentence is written, as the launcher does.
++    if chinese || vi_look() { text.to_owned() } else { text.to_uppercase() }
++}
++
++/// VI-Launcher's look, unless `LARP_VI_LOOK=0`.
++pub(super) fn vi_look() -> bool {
++    std::env::var("LARP_VI_LOOK").map_or(true, |v| v.trim() != "0")
++}
++
++/// SAVE AND RESTART: every change is in the file already; the game starts again. A launcher
++/// that starts it again itself (`LARP_VI_RESTART_EXIT=1`, VI-Launcher) is told so by exit code 75.
++fn save_and_restart(s: &mut State) {
++    if std::env::var("LARP_VI_RESTART_EXIT").is_ok_and(|v| v.trim() == "1") {
++        println!("settings       menu: save and restart (exit 75 for the launcher)");
++        std::process::exit(75);
++    }
++    if !super::extra::restart() {
++        s.menu.note = Some(t("look.restart.failed").to_owned());
++    }
+ }
+ 
+ /// The sizes of the new look's text: kept value, message key, scale (as Darner's).
+@@ -517,7 +663,9 @@ fn view(s: &State) -> View {
+     let mut n = 0;
+     let mut pending_any = false;
+     for section in &tabs[tab].sections {
+-        lines.push(Line::Heading(upper(t(section.title), chinese)));
++        if !section.title.is_empty() {
++            lines.push(Line::Heading(upper(t(section.title), chinese)));
++        }
+         for item in &section.items {
+             if n == at {
+                 picked = lines.len();
+@@ -633,10 +781,10 @@ fn view(s: &State) -> View {
+                                 Some(i) if texts == ["off", "on"] => Control::Switch(i == 1),
+                                 _ => Control::Choice,
+                             };
+-                            let pending = opt.wanted != opt.running && matches!(opt.when(s.live), When::Start(_));
++                            let pending = opt.wanted != opt.running;
+                             pending_any |= pending;
+                             let values: Vec<String> = values.into_iter().enumerate().map(|(j, v)| with_size(s, opt, j.checked_sub(1), v)).collect();
+-                            let value = with_size(s, opt, opt.wanted, opt.display_text(opt.wanted));
++                            let value = with_size(s, opt, opt.wanted, plain(opt.display_text(opt.wanted)));
+                             Line::Row { label, value, values, control, dim: unused(s, opt), pending }
+                         }
+                     }
+@@ -755,13 +903,20 @@ fn view(s: &State) -> View {
+                 _ => {
+                     let when = opt.when(s.live);
+                     let soon = matches!(when, When::Now | When::Reset);
+-                    let running = if opt.wanted != opt.running && !soon {
++                    let pending = opt.wanted != opt.running;
++                    let running = if pending && !soon {
+                         larp_core::i18n::format("menu.status.this_run", &[&opt.display_text(opt.running)])
+                     } else {
+                         super::ours_status(opt.def.target)
+                     };
++                    // A change now waits for the restart, whichever the option's own timing.
++                    let when_text = if pending && soon {
++                        larp_core::i18n::text("menu.when.save_restart").to_owned()
++                    } else {
++                        super::file::when_localized(when)
++                    };
+                     // A line after a tab: plain help under the pink note, in white.
+-                    notes.push(format!("{}\t{running}", super::file::when_localized(when)));
++                    notes.push(format!("{when_text}\t{running}"));
+                 }
+             }
+             if opt.env.is_none() {
+@@ -776,9 +931,47 @@ fn view(s: &State) -> View {
+         }
+         None => (String::new(), String::new(), Vec::new(), Vec::new()),
+     };
+-    if tabs[tab].sections.iter().any(|s| s.title == "look.section.untested") {
++    if tabs[tab].sections.iter().any(|s| s.title == "look.section.untested")
++        || (vi_look() && tabs[tab].name == "vi.tab.advanced" && matches!(list.get(at), Some(Item::Opt(o)) if s.opts[*o].def.page == Page::Untested))
++    {
+         notes.push(format!("\t{}", t("menu.page_about.untested")));
+     }
++    // VI's look: the launcher's own words for the rows (its settings page's), as Darner's menu has.
++    let (mut help_title, mut help_text) = (help_title, help_text);
++    if vi_look() {
++        let mut n = 0;
++        for line in lines.iter_mut() {
++            let Line::Row { label, value, values, control, .. } = line else { continue };
++            let Some(item) = list.get(n) else { break };
++            n += 1;
++            let Some((key, raws, now)) = words::raws(s, item) else { continue };
++            if let Some(w) = words::label(&key) {
++                *label = w.to_owned();
++            }
++            if values.len() == raws.len() {
++                for (shown, raw) in values.iter_mut().zip(&raws) {
++                    if let Some(w) = words::value(&key, raw) {
++                        *shown = words::with_tail(w, shown);
++                    }
++                }
++                if let Some(v) = values.get(now) {
++                    *value = words::with_tail(v, value);
++                }
++            }
++            // The performance preset is on or off, as a switch.
++            if key == "graphics_preset" {
++                *control = Control::Switch(now == 1);
++            }
++        }
++        if let Some((key, _, _)) = list.get(at).and_then(|i| words::raws(s, i)) {
++            if let Some(w) = words::label(&key) {
++                help_title = w.to_owned();
++            }
++            if let Some(w) = words::about(&key) {
++                help_text = w.to_owned();
++            }
++        }
++    }
+     let foot_note = match &s.menu.note {
+         Some(note) => Some(note.clone()),
+         None if pending_any => Some(t("look.pending_restart").to_owned()),
+@@ -786,7 +979,7 @@ fn view(s: &State) -> View {
+     };
+     View {
+         chinese,
+-        title: t("look.title").to_owned(),
++        title: t(if vi_look() { "vi.title" } else { "look.title" }).to_owned(),
+         tabs: tabs.iter().map(|t_| upper(t(t_.name), chinese)).collect(),
+         tab,
+         lines,
+@@ -799,6 +992,8 @@ fn view(s: &State) -> View {
+         foot_note,
+         pad: s.menu.look.pad,
+         ask_reset: s.menu.look.ask_reset,
++        button: s.menu.look.button,
++        tabs_focus: s.menu.look.tabs_focus,
+         see: menu::see(s),
+         text: text_size(s).2,
+         words: Words {
+@@ -814,10 +1009,28 @@ fn view(s: &State) -> View {
+             reset_text: t("look.reset.text").to_owned(),
+             yes: upper(t("look.reset.yes"), chinese),
+             no: upper(t("look.reset.no"), chinese),
++            save_restart: t("vi.save_restart").to_owned(),
++            close: t("vi.close").to_owned(),
+         },
+     }
+ }
+ 
++/// In VI's look a row shows what its value is, not whose default it is: "default (DLSS)"
++/// and "title (14)" are "DLSS" and "14" (the list of values still says whose).
++fn plain(text: String) -> String {
++    if !vi_look() {
++        return text;
++    }
++    for word in [larp_core::i18n::text("menu.value.default"), larp_core::i18n::text("menu.value.title")] {
++        if let Some(inner) = text.strip_prefix(word).map(str::trim).and_then(|d| d.strip_prefix('(')).and_then(|d| d.strip_suffix(')'))
++            && !inner.trim().is_empty()
++        {
++            return inner.trim().to_owned();
++        }
++    }
++    text
++}
++
+ fn opt_of<'a>(s: &'a State, key: &str) -> Option<&'a super::Opt> {
+     s.opts.iter().find(|o| o.def.key == key)
+ }
+@@ -885,6 +1098,26 @@ fn with_size(s: &State, opt: &super::Opt, pick: Option<usize>, text: String) ->
+     }
+ }
+ 
++/// The menu closed in VI's look: the card slides out before the overlay goes.
++pub(super) fn close_vi() {
++    drive::close();
++}
++
++/// How many rows the tab shown has.
++fn row_count(s: &State) -> usize {
++    let tabs = tabs(s);
++    tabs.get(s.menu.look.tab.min(tabs.len().saturating_sub(1))).map_or(0, |t| rows(t).len())
++}
++
++/// How many values the list being chosen from has.
++fn choice_count(s: &State) -> usize {
++    let tabs = tabs(s);
++    let Some(tab) = tabs.get(s.menu.look.tab.min(tabs.len().saturating_sub(1))) else { return 0 };
++    let list = rows(tab);
++    let at = s.menu.look.row.get(s.menu.look.tab).copied().unwrap_or(0).min(list.len().saturating_sub(1));
++    list.get(at).and_then(|i| values_of(s, i)).map_or(0, |(n, _)| n)
++}
++
+ /// Shows the menu as it stands in the new look, from the next present on.
+ /// False if it cannot be (the caller shows the classic panel).
+ pub(super) fn show(s: &State) -> bool {
+@@ -892,6 +1125,12 @@ pub(super) fn show(s: &State) -> bool {
+         return false;
+     }
+     let v = view(s);
++    if vi_look() {
++        if vi::paint(&v, 640, 360).is_some() {
++            drive::show(v);
++            return true;
++        }
++    }
+     // A first painting here, small, tells whether GDI paints at all.
+     if paint(&v, 320, 180).is_none() {
+         return false;
+@@ -1071,14 +1310,25 @@ impl Canvas {
+         size.cx as f32
+     }
+ 
+-    /// Text at `x` with its middle at `mid`.
++    /// Text at `x` with the middle of its capitals at `mid`.
+     fn text(&mut self, x: f32, mid: f32, text: &str, font: Font, (r, g, b): Rgb) {
+         let f = self.font(font);
+         let wide: Vec<u16> = text.encode_utf16().collect();
+-        let top = mid - font.1 as f32 * if font.0 == BODY_FACE { 0.70 } else { 0.62 };
++        // Segoe UI's ascent is not a fixed part of the em; ask GDI for the font's own, then
++        // put the cap height (about 0.70 em) around `mid`.
++        let mut metrics = std::mem::MaybeUninit::<windows_sys::Win32::Graphics::Gdi::TEXTMETRICW>::uninit();
++        // SAFETY: our DC and font; GDI writes the whole metrics struct into our buffer.
++        let ascent = unsafe {
++            SelectObject(self.dc, f);
++            if windows_sys::Win32::Graphics::Gdi::GetTextMetricsW(self.dc, metrics.as_mut_ptr()) != 0 {
++                metrics.assume_init().tmAscent as f32
++            } else {
++                font.1 as f32 * 0.75
++            }
++        };
++        let top = mid - ascent + 0.70 * font.1 as f32 / 2.0;
+         // SAFETY: our DC and font; the text is ours.
+         unsafe {
+-            SelectObject(self.dc, f);
+             SetTextColor(self.dc, u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16);
+             TextOutW(self.dc, x.round() as i32, top.round() as i32, wide.as_ptr(), wide.len() as i32);
+         }
+@@ -1712,6 +1962,8 @@ mod tests {
+             foot_note: Some("pending".into()),
+             pad: false,
+             ask_reset,
++            button: None,
++            tabs_focus: false,
+             see: 20,
+             text: 1.0,
+             words: Words {
+@@ -1721,10 +1973,101 @@ mod tests {
+                 reset_text: "text".into(),
+                 yes: "YES".into(),
+                 no: "NO".into(),
++                save_restart: "SAVE AND RESTART".into(),
++                close: "CLOSE".into(),
+             },
+         }
+     }
+ 
++    /// VI's look moves as Darner's menu: up from the first line to the tabs, left and right
++    /// there change the tab, down comes back; no wrapping round; the buttons end the menu.
++    #[test]
++    fn keys_go_as_darners() {
++        if !vi_look() {
++            return;
++        }
++        let mut s = State {
++            path: std::env::temp_dir().join("larp-vi-keys").join("settings.ini"),
++            file: super::super::file::File::parse(""),
++            opts: Vec::new(),
++            menu: Default::default(),
++            manager: None,
++            live: false,
++            applied: false,
++        };
++        let n = tabs(&s).len();
++        assert!(n >= 2);
++        let rows = rows(&tabs(&s)[0]).len();
++        assert!(rows >= 2, "{rows}");
++        act_on(&mut s, UP);
++        assert!(s.menu.look.tabs_focus);
++        act_on(&mut s, RIGHT);
++        assert_eq!((s.menu.look.tab, s.menu.look.tabs_focus), (1, true));
++        act_on(&mut s, LEFT);
++        act_on(&mut s, DOWN);
++        assert_eq!((s.menu.look.tab, s.menu.look.tabs_focus, s.menu.look.row[0]), (0, false, 0));
++        for _ in 0..rows - 1 {
++            act_on(&mut s, DOWN);
++        }
++        assert_eq!((s.menu.look.row[0], s.menu.look.button), (rows - 1, None));
++        act_on(&mut s, DOWN);
++        assert_eq!(s.menu.look.button, Some(0));
++        act_on(&mut s, DOWN);
++        assert_eq!(s.menu.look.button, Some(0));
++        act_on(&mut s, RIGHT);
++        assert_eq!(s.menu.look.button, Some(1));
++        act_on(&mut s, UP);
++        assert_eq!((s.menu.look.row[0], s.menu.look.button), (rows - 1, None));
++        act_on(&mut s, NEXT_PAGE);
++        assert_eq!(s.menu.look.tab, 1);
++    }
++
++    /// VI's look takes the launcher's words for the rows (`LARP_VI_WORDS`), as Darner's menu has them.
++    #[test]
++    fn rows_wear_the_launchers_words() {
++        if !vi_look() {
++            return;
++        }
++        let dir = std::env::temp_dir().join("larp-vi-words");
++        std::fs::create_dir_all(&dir).unwrap();
++        let file = dir.join("words.txt");
++        let lang = larp_core::i18n::language().to_owned();
++        std::fs::write(
++            &file,
++            format!("lang = {lang}
++label.controls = Input from the launcher
++value.controls.auto = Both, said the launcher
++about.controls = What you play with.
++"),
++        )
++        .unwrap();
++        // SAFETY: set before the words are first read (once), by this test alone.
++        unsafe { std::env::set_var("LARP_VI_WORDS", &file) };
++        let mut s = State {
++            path: dir.join("settings.ini"),
++            file: super::super::file::File::parse(""),
++            opts: Vec::new(),
++            menu: Default::default(),
++            manager: None,
++            live: false,
++            applied: false,
++        };
++        let tabs = tabs(&s);
++        let (tab, row) = tabs
++            .iter()
++            .enumerate()
++            .find_map(|(t, tab)| rows(tab).iter().position(|i| matches!(i, Item::Start(k) if super::super::extra::STARTS[*k].key == "controls")).map(|r| (t, r)))
++            .expect("the controls row");
++        s.menu.look.tab = tab;
++        s.menu.look.row = vec![0; tabs.len()];
++        s.menu.look.row[tab] = row;
++        let v = view(&s);
++        let Line::Row { label, value, .. } = &v.lines[v.picked] else { panic!("a row") };
++        assert_eq!(label, "Input from the launcher");
++        assert_eq!(value, "Both, said the launcher");
++        assert_eq!(v.help_text, "What you play with.");
++    }
++
+     #[test]
+     fn paints() {
+         for ask in [false, true] {
+@@ -1750,3 +2093,557 @@ mod tests {
+         std::fs::write(path, ppm).unwrap();
+     }
+ }
++
++/// VI's look in motion and under the mouse, as its F1 menu on Darner: the card slides in from
++/// the right and out again, the focus glides from line to line, the white pill to the tab
++/// picked, a new tab's rows come in from its side, a switch's knob goes over; pointing picks a
++/// line, a click changes it (or presses, or picks a tab), the right button goes back, the wheel
++/// moves along the list. `LARP_VI_MOTION=0` (VI-Launcher's animations off): no motion.
++mod drive {
++    use std::sync::{Arc, Mutex, OnceLock};
++    use std::time::{Duration, Instant};
++
++    use super::vi::{self, Hit, Pose};
++    use super::{Control, Line, View};
++    use crate::settings::menu::{self, BACK, CONFIRM, LEFT, RIGHT};
++
++    const SLIDE_IN: f32 = 280.0;
++    const SLIDE_OUT: f32 = 180.0;
++    const RING: f32 = 140.0;
++    const PILL: f32 = 220.0;
++    const LIST: f32 = 240.0;
++    const KNOB: f32 = 160.0;
++
++    fn motion_on() -> bool {
++        static ON: OnceLock<bool> = OnceLock::new();
++        *ON.get_or_init(|| std::env::var("LARP_VI_MOTION").map_or(true, |v| v.trim() != "0"))
++    }
++
++    /// A value easing to another (a cubic ease-out: quick at first, settling at the end).
++    #[derive(Clone, Copy)]
++    struct Tween {
++        from: f32,
++        to: f32,
++        since: Option<Instant>,
++        ms: f32,
++    }
++
++    impl Tween {
++        const fn at(v: f32) -> Tween {
++            Tween { from: v, to: v, since: None, ms: 1.0 }
++        }
++        fn progress(&self, now: Instant) -> f32 {
++            self.since.map_or(1.0, |t| (now.saturating_duration_since(t).as_secs_f32() * 1000.0 / self.ms).min(1.0))
++        }
++        fn value(&self, now: Instant) -> f32 {
++            let p = self.progress(now);
++            self.from + (self.to - self.from) * (1.0 - (1.0 - p).powi(3))
++        }
++        fn moving(&self, now: Instant) -> bool {
++            self.progress(now) < 1.0
++        }
++        fn go(&mut self, to: f32, ms: f32, now: Instant) {
++            if (to - self.to).abs() < 0.001 && self.since.is_some() {
++                return;
++            }
++            *self = if motion_on() { Tween { from: self.value(now), to, since: Some(now), ms } } else { Tween::at(to) };
++        }
++        fn from_to(from: f32, to: f32, ms: f32, now: Instant) -> Tween {
++            if motion_on() { Tween { from, to, since: Some(now), ms } } else { Tween::at(to) }
++        }
++    }
++
++    struct Motion {
++        slide: Tween,
++        ring: Tween,
++        pill: Tween,
++        list: Tween,
++        knob: Option<(usize, Tween)>,
++        /// The last view shown: its tab, line picked, and the switches' values by line.
++        last: Option<(usize, usize, Vec<Option<bool>>)>,
++        /// Sliding out: the overlay is hidden when it is out.
++        closing: bool,
++        hover: Option<Hit>,
++        painter: Option<larp_gpu::overlay::Painter>,
++    }
++
++    static MOTION: Mutex<Motion> = Mutex::new(Motion {
++        slide: Tween::at(1.0),
++        ring: Tween::at(0.0),
++        pill: Tween::at(0.0),
++        list: Tween::at(0.0),
++        knob: None,
++        last: None,
++        closing: false,
++        hover: None,
++        painter: None,
++    });
++
++    fn motion() -> std::sync::MutexGuard<'static, Motion> {
++        MOTION.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    impl Motion {
++        fn moving(&self, now: Instant) -> bool {
++            self.slide.moving(now)
++                || self.ring.moving(now)
++                || self.pill.moving(now)
++                || self.list.moving(now)
++                || self.knob.is_some_and(|(_, t)| t.moving(now))
++        }
++        fn pose(&self, now: Instant) -> Pose {
++            Pose {
++                slide: self.slide.value(now),
++                ring: Some(self.ring.value(now)),
++                pill: Some(self.pill.value(now)),
++                list: self.list.value(now),
++                knob: self.knob.map(|(line, t)| (line, t.value(now))),
++                hover: self.hover,
++            }
++        }
++    }
++
++    fn switches(v: &View) -> Vec<Option<bool>> {
++        v.lines
++            .iter()
++            .map(|l| match l {
++                Line::Row { control: Control::Switch(on), .. } => Some(*on),
++                _ => None,
++            })
++            .collect()
++    }
++
++    /// `v` shown from the next present on, what changed since the last one set moving.
++    pub(super) fn show(v: View) {
++        start();
++        let now = Instant::now();
++        let mut m = motion();
++        let sw = switches(&v);
++        match m.last.take() {
++            Some((tab, picked, before)) if !m.closing => {
++                if tab != v.tab {
++                    m.pill.go(v.tab as f32, PILL, now);
++                    let side = if v.tab > tab { 1.0 } else { -1.0 };
++                    m.list = Tween::from_to(side, 0.0, LIST, now);
++                    m.ring = Tween::at(v.picked as f32);
++                    m.knob = None;
++                } else {
++                    if picked != v.picked {
++                        m.ring.go(v.picked as f32, RING, now);
++                    }
++                    // A switch that went over: its knob glides.
++                    if let Some(line) = (0..sw.len()).find(|&i| before.get(i).copied().flatten().zip(sw[i]).is_some_and(|(a, b)| a != b)) {
++                        let on = sw[line].unwrap_or(false);
++                        m.knob = Some((line, Tween::from_to(f32::from(u8::from(!on)), f32::from(u8::from(on)), KNOB, now)));
++                    }
++                }
++            }
++            _ => {
++                // Opening: the card comes in from the right.
++                m.closing = false;
++                m.slide = Tween::from_to(1.0, 0.0, SLIDE_IN, now);
++                m.ring = Tween::at(v.picked as f32);
++                m.pill = Tween::at(v.tab as f32);
++                m.list = Tween::at(0.0);
++                m.knob = None;
++                m.hover = None;
++            }
++        }
++        m.last = Some((v.tab, v.picked, sw));
++        let v = Arc::new(v);
++        let painter: larp_gpu::overlay::Painter = Arc::new(move |w, h| {
++            let pose = motion().pose(Instant::now());
++            vi::paint_posed(&v, w, h, pose)
++        });
++        m.painter = Some(painter.clone());
++        drop(m);
++        larp_gpu::overlay::show_painted_right(painter);
++    }
++
++    /// The menu closed: the card slides out, then the overlay goes.
++    pub(in crate::settings) fn close() {
++        let now = Instant::now();
++        let mut m = motion();
++        if !motion_on() || m.painter.is_none() {
++            m.last = None;
++            m.painter = None;
++            drop(m);
++            larp_gpu::overlay::hide();
++            return;
++        }
++        let from = m.slide.value(now);
++        m.slide = Tween::from_to(from, 1.0, SLIDE_OUT, now);
++        m.closing = true;
++        m.last = None;
++        m.hover = None;
++    }
++
++    /// The thread that moves the card and reads the mouse, started once.
++    fn start() {
++        static STARTED: OnceLock<()> = OnceLock::new();
++        STARTED.get_or_init(|| {
++            let _ = std::thread::Builder::new().name("vi-menu".into()).spawn(run);
++        });
++    }
++
++    fn run() {
++        let mut pointer = Pointer::default();
++        loop {
++            std::thread::sleep(Duration::from_millis(8));
++            let now = Instant::now();
++            // The picture again while something moves (the overlay paints it on each show).
++            let again = {
++                let mut m = motion();
++                if m.closing && !m.slide.moving(now) {
++                    m.closing = false;
++                    m.painter = None;
++                    if !crate::settings::menu_open() {
++                        larp_gpu::overlay::hide();
++                    }
++                    None
++                } else if m.moving(now) || m.closing {
++                    m.painter.clone()
++                } else {
++                    None
++                }
++            };
++            if let Some(p) = again {
++                larp_gpu::overlay::show_painted_right(p);
++            }
++            if crate::settings::menu_open() {
++                pointer.step();
++            } else {
++                pointer = Pointer::default();
++                let _ = crate::modules::gameinput::mouse::take_menu_wheel();
++            }
++        }
++    }
++
++    /// The mouse as last read.
++    #[derive(Default)]
++    struct Pointer {
++        at: Option<(f32, f32)>,
++        left: bool,
++        right: bool,
++        pressed: Option<Hit>,
++        wheel: i32,
++        /// After the wheel: the pointer lights a row but does not take the focus back from the
++        /// row the wheel went to, until a click.
++        after_wheel: bool,
++    }
++
++    /// The cursor on the card's picture (in its pixels), while our window is in front.
++    fn cursor() -> Option<(f32, f32)> {
++        use windows_sys::Win32::Foundation::{POINT, RECT};
++        use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
++        use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowThreadProcessId};
++        let place = larp_gpu::overlay::painted_place();
++        if place.out_w == 0 || place.out_h == 0 || place.fx <= 0.0 || place.fy <= 0.0 {
++            return None;
++        }
++        // SAFETY: plain Win32 calls on a window handle and locals.
++        unsafe {
++            let hwnd = GetForegroundWindow();
++            if hwnd.is_null() {
++                return None;
++            }
++            let mut pid = 0u32;
++            GetWindowThreadProcessId(hwnd, &mut pid);
++            if pid != std::process::id() {
++                return None;
++            }
++            let mut p = POINT { x: 0, y: 0 };
++            let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
++            if GetCursorPos(&mut p) == 0 || ScreenToClient(hwnd, &mut p) == 0 || GetClientRect(hwnd, &mut rc) == 0 {
++                return None;
++            }
++            let (cw, ch) = ((rc.right - rc.left).max(1) as f32, (rc.bottom - rc.top).max(1) as f32);
++            if p.x < 0 || p.y < 0 || p.x as f32 >= cw || p.y as f32 >= ch {
++                return None;
++            }
++            let ox = p.x as f32 * place.out_w as f32 / cw;
++            let oy = p.y as f32 * place.out_h as f32 / ch;
++            Some(((ox - place.x as f32) / place.fx, (oy - place.y as f32) / place.fy))
++        }
++    }
++
++    fn down(vk: u16) -> bool {
++        // SAFETY: reads a key's state.
++        unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
++    }
++
++    impl Pointer {
++        fn step(&mut self) {
++            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_LBUTTON, VK_RBUTTON};
++            let at = cursor();
++            let hit = at.and_then(|(x, y)| vi::hit_at(x, y));
++            let moved = match (at, self.at) {
++                (Some(a), Some(b)) => (a.0 - b.0).abs() + (a.1 - b.1).abs() > 0.5,
++                (a, b) => a.is_some() != b.is_some(),
++            };
++            self.at = at;
++            let (left, right) = (down(VK_LBUTTON), down(VK_RBUTTON));
++            let wheel = crate::modules::gameinput::mouse::take_menu_wheel();
++            self.wheel += wheel;
++            let notches = self.wheel / 120;
++            self.wheel -= notches * 120;
++            if notches != 0 {
++                // The wheel and a small pointer move often land in the same poll: the move must
++                // not move the focus before the wheel does.
++                self.after_wheel = true;
++            }
++            let mut events = Vec::new();
++            if moved {
++                // After the wheel the pointer only lights a row; it does not take the focus
++                // back from the row the list was scrolled to, until a click.
++                events.push(Event::Point(hit, !self.after_wheel));
++            }
++            if left && !self.left {
++                self.pressed = hit;
++            }
++            if !left && self.left {
++                // A click only where it began: dragging off cancels it.
++                self.after_wheel = false;
++                match (self.pressed.take(), hit) {
++                    (Some(a), Some(b)) if a == b => events.push(Event::Click(Some(a))),
++                    (None, None) => events.push(Event::Click(None)),
++                    _ => {}
++                }
++            }
++            if right && !self.right && at.is_some() {
++                events.push(Event::Back);
++            }
++            self.left = left;
++            self.right = right;
++            if notches != 0 {
++                events.push(Event::Wheel(notches));
++            }
++            if events.is_empty() {
++                return;
++            }
++            let mut guard = crate::settings::state();
++            let Some(s) = guard.as_mut() else { return };
++            if !crate::settings::menu_open() {
++                return;
++            }
++            let mut changed = false;
++            for e in events {
++                changed |= on(s, e);
++            }
++            if changed && crate::settings::menu_open() {
++                menu::show_now(s);
++            }
++        }
++    }
++
++    enum Event {
++        Point(Option<Hit>, bool),
++        Click(Option<Hit>),
++        Back,
++        Wheel(i32),
++    }
++
++    /// The wheel: one row a notch, as Darner's; the list scrolls to keep the focus in sight.
++    fn wheel(s: &mut crate::settings::State, notches: i32) -> bool {
++        if s.menu.look.ask_reset {
++            return false;
++        }
++        if let Some(k) = s.menu.look.choosing {
++            let n = s.menu.look.choosing.map(|_| super::choice_count(s)).unwrap_or(0);
++            if n > 0 {
++                s.menu.look.choosing = Some((k as i32 - notches).clamp(0, n as i32 - 1) as usize);
++            }
++            return true;
++        }
++        let n = super::row_count(s);
++        if n == 0 {
++            return false;
++        }
++        let tab = s.menu.look.tab;
++        s.menu.look.row.resize(tab + 1, 0);
++        // One row a notch, as Darner's; the list scrolls after the focus at its edges.
++        let row = &mut s.menu.look.row[tab];
++        *row = (*row as i32 - notches).clamp(0, n as i32 - 1) as usize;
++        s.menu.look.button = None;
++        s.menu.look.tabs_focus = false;
++        true
++    }
++
++    /// What the mouse did, done to the menu: whether it changed.
++    fn on(s: &mut crate::settings::State, e: Event) -> bool {
++        s.menu.look.pad = false;
++        let look = &mut s.menu.look;
++        match e {
++            Event::Point(hit, follow) => {
++                // As Darner's: the pointer over a row, its arrow or a button moves the focus
++                // there; a tab is lit only while pointed at.
++                if look.ask_reset || look.choosing.is_some() {
++                    return false;
++                }
++                let mut m = motion();
++                let hover_changed = m.hover != hit;
++                m.hover = hit;
++                drop(m);
++                // After the wheel the pointer only lights a row; the focus stays where the
++                // wheel put it until a click.
++                if !follow || !hover_changed {
++                    return hover_changed;
++                }
++                let mut changed = true;
++                match hit {
++                    Some(Hit::Row(n) | Hit::Step(n, _)) => {
++                        look.row.resize(look.tab + 1, 0);
++                        if look.row[look.tab] != n {
++                            look.row[look.tab] = n;
++                            changed = true;
++                        }
++                        if look.button.take().is_some() {
++                            changed = true;
++                        }
++                        if look.tabs_focus {
++                            look.tabs_focus = false;
++                            changed = true;
++                        }
++                    }
++                    Some(Hit::Button(b)) => {
++                        if look.button != Some(b) {
++                            look.button = Some(b);
++                            changed = true;
++                        }
++                        if look.tabs_focus {
++                            look.tabs_focus = false;
++                            changed = true;
++                        }
++                    }
++                    _ => {}
++                }
++                changed
++            }
++            Event::Click(hit) => {
++                // A click puts the focus where it clicked, as Darner's: never on the tabs.
++                look.tabs_focus = false;
++                match hit {
++                    Some(Hit::Tab(i)) => {
++                        look.tab = i;
++                        look.button = None;
++                        look.choosing = None;
++                    }
++                    Some(Hit::Row(n)) => {
++                        if let Some(r) = look.row.get_mut(look.tab) {
++                            *r = n;
++                        }
++                        look.button = None;
++                        super::act_on(s, CONFIRM);
++                    }
++                    Some(Hit::Step(n, right)) => {
++                        if let Some(r) = look.row.get_mut(look.tab) {
++                            *r = n;
++                        }
++                        look.button = None;
++                        super::act_on(s, if right { RIGHT } else { LEFT });
++                    }
++                    Some(Hit::Button(b)) => {
++                        look.button = Some(b);
++                        super::act_on(s, CONFIRM);
++                    }
++                    Some(Hit::Choice(j)) => {
++                        look.choosing = Some(j);
++                        super::act_on(s, CONFIRM);
++                    }
++                    Some(Hit::Yes) => super::act_on(s, CONFIRM),
++                    Some(Hit::No) => super::act_on(s, BACK),
++                    Some(Hit::Popup) => return false,
++                    // Outside a list of values: it closes.
++                    None if look.choosing.is_some() => super::act_on(s, BACK),
++                    None => return false,
++                }
++                true
++            }
++            // The right button goes back from a list of values or the reset question; it does
++            // not close the menu (Darner's goes back from its sub-lists only).
++            Event::Back => {
++                if look.choosing.is_none() && !look.ask_reset {
++                    return false;
++                }
++                super::act_on(s, BACK);
++                true
++            }
++            Event::Wheel(notches) => wheel(s, notches),
++        }
++    }
++}
++
++/// VI-Launcher's words for the rows of VI's look (`LARP_VI_WORDS`, a file the launcher writes at
++/// each start, in its language): each row's name, its values' names and what it does, as the
++/// launcher's settings page says them. Lines `label.<key> = …`, `value.<key>.<value> = …`,
++/// `about.<key> = …`; `lang = ru` the language they are in (used only when larp shows that one).
++mod words {
++    use std::collections::HashMap;
++    use std::sync::OnceLock;
++
++    use super::{Item, State, menu, mouse};
++
++    fn all() -> &'static HashMap<String, String> {
++        static WORDS: OnceLock<HashMap<String, String>> = OnceLock::new();
++        WORDS.get_or_init(|| {
++            let Some(path) = std::env::var_os("LARP_VI_WORDS") else { return HashMap::new() };
++            let Ok(text) = std::fs::read_to_string(path) else { return HashMap::new() };
++            let words: HashMap<String, String> = text
++                .lines()
++                .filter_map(|l| l.split_once(" = "))
++                .map(|(k, v)| (k.trim().trim_start_matches('\u{feff}').to_owned(), v.trim().to_owned()))
++                .collect();
++            // In the language larp shows, or not at all.
++            let shown = larp_core::i18n::language();
++            match words.get("lang") {
++                Some(lang) if !shown.starts_with(lang.as_str()) => HashMap::new(),
++                _ => words,
++            }
++        })
++    }
++
++    pub(super) fn label(key: &str) -> Option<&'static str> {
++        all().get(&format!("label.{key}")).map(String::as_str)
++    }
++
++    pub(super) fn about(key: &str) -> Option<&'static str> {
++        all().get(&format!("about.{key}")).map(String::as_str)
++    }
++
++    pub(super) fn value(key: &str, raw: &str) -> Option<&'static str> {
++        let all = all();
++        all.get(&format!("value.{key}.{raw}")).or_else(|| all.get(&format!("value.*.{raw}"))).map(String::as_str)
++    }
++
++    /// `word` with what larp adds after a value (" · 1280 × 720", the render size it gives).
++    pub(super) fn with_tail(word: &str, shown: &str) -> String {
++        match shown.find(" · ") {
++            Some(i) if !word.contains(" · ") => format!("{word}{}", &shown[i..]),
++            _ => word.to_owned(),
++        }
++    }
++
++    /// A row's key for the words, its values as kept (in the order the row lists them) and the
++    /// place of the one it has.
++    pub(super) fn raws(s: &State, item: &Item) -> Option<(String, Vec<String>, usize)> {
++        match *item {
++            Item::Opt(o) => {
++                let opt = &s.opts[o];
++                let raws = std::iter::once("default".to_owned()).chain(opt.def.choices.iter().map(|c| c.text.to_owned())).collect();
++                Some((opt.def.key.to_owned(), raws, menu::index(opt.wanted)))
++            }
++            Item::Start(i) => {
++                let o = &super::super::extra::STARTS[i];
++                let raws = o.values.iter().map(|v| if v.0.is_empty() { "default".to_owned() } else { v.0.to_owned() }).collect();
++                Some((o.key.to_owned(), raws, super::super::extra::current(s, i)))
++            }
++            Item::KeyboardDriving => Some(("keyboard_driving".to_owned(), vec!["0".into(), "1".into()], usize::from(mouse::keyboard_driving_wanted()))),
++            Item::Console => Some(("console".to_owned(), vec!["series-x".into(), "series-s".into()], usize::from(menu::series_s(s)))),
++            Item::Heap => Some(("heap".to_owned(), Vec::new(), 0)),
++            Item::See => Some(("see".to_owned(), Vec::new(), 0)),
++            Item::Restart => Some(("restart".to_owned(), Vec::new(), 0)),
++            Item::Text => Some(("text".to_owned(), Vec::new(), 0)),
++            Item::Style => None,
++        }
++    }
++}
+diff --git a/crates/larp-hle/src/settings/look/vi.rs b/crates/larp-hle/src/settings/look/vi.rs
+new file mode 100644
+index 0000000..6f09781
+--- /dev/null
++++ b/crates/larp-hle/src/settings/look/vi.rs
+@@ -0,0 +1,799 @@
++//! VI-Launcher's look of the settings menu, as its F1 menu on Darner draws it:
++//! a card at the right of the picture (the game stays in sight at its left),
++//! a heading with the launcher's badge, the tabs as pills, each setting a
++//! line with its value in a pill between arrows (or a switch), what the line
++//! picked does in a box under the list, and the buttons SAVE AND RESTART and
++//! CLOSE at the foot. The launcher's colours (its Theme.xaml) and Windows'
++//! own Segoe UI.
++//!
++//! The rows, their values and what a press does are larp's (`super::view`,
++//! `super::act_on`); only the painting is ours. Painted with the same GDI
++//! canvas as larp's look; outside the card the picture is see-through.
++
++use std::sync::Mutex;
++
++use super::{Canvas, Control, Font, Line, Rgb, View};
++
++/// A box on the picture: left, top, right, bottom.
++pub(super) type Area = (f32, f32, f32, f32);
++
++/// What a part of the card does under the mouse.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) enum Hit {
++    Tab(usize),
++    /// A row of the tab, by its place among the tab's rows.
++    Row(usize),
++    /// A row's arrow: right (true) or left.
++    Step(usize, bool),
++    Button(usize),
++    /// A value in the list of a row's values.
++    Choice(usize),
++    /// The list of values itself (a click outside it closes it).
++    Popup,
++    Yes,
++    No,
++}
++
++/// The parts of the card as last painted, in the picture's pixels.
++static HITS: Mutex<Vec<(Area, Hit)>> = Mutex::new(Vec::new());
++
++/// What is at `(x, y)` on the picture (the last part painted there: a list over the rows).
++pub(super) fn hit_at(x: f32, y: f32) -> Option<Hit> {
++    let hits = HITS.lock().unwrap_or_else(|e| e.into_inner());
++    hits.iter().rev().find(|(a, _)| x >= a.0 && x < a.2 && y >= a.1 && y < a.3).map(|&(_, h)| h)
++}
++
++/// Where the moving parts are at one moment.
++#[derive(Clone, Copy, Debug)]
++pub(super) struct Pose {
++    /// 0: the card in place; 1: past the picture's right edge.
++    pub slide: f32,
++    /// The focus ring's place, as a line of the list (between two while it glides).
++    pub ring: Option<f32>,
++    /// The white pill's place, as a tab.
++    pub pill: Option<f32>,
++    /// A new tab's rows coming in: how far off, -1 (from the left) to 1 (from the right).
++    pub list: f32,
++    /// A switch going over: its line, and 0 (off) to 1 (on).
++    pub knob: Option<(usize, f32)>,
++    pub hover: Option<Hit>,
++}
++
++impl Pose {
++    pub const STILL: Pose = Pose { slide: 0.0, ring: None, pill: None, list: 0.0, knob: None, hover: None };
++}
++
++const SEGOE: &str = "Segoe UI";
++const SEGOE_SEMI: &str = "Segoe UI Semibold";
++const SEGOE_LIGHT: &str = "Segoe UI Light";
++
++const WHITE: Rgb = (0xFF, 0xFF, 0xFF);
++const INK: Rgb = (0x0B, 0x0B, 0x12);
++const CARD_TOP: Rgb = (0x17, 0x18, 0x27);
++const CARD_BOTTOM: Rgb = (0x0C, 0x0D, 0x16);
++const PINK: Rgb = (0xFF, 0x3D, 0x9A);
++const PS_BLUE: Rgb = (0x00, 0x70, 0xCC);
++const PS_CYAN: Rgb = (0x1E, 0xAE, 0xDB);
++const ORANGE: Rgb = (0xFF, 0x9E, 0x4A);
++
++/// Where things are on the card, for the painting and for the mouse.
++#[derive(Clone, Copy, Debug)]
++pub(super) struct Card {
++    /// The card's corner and size in the picture.
++    pub x: f32,
++    pub y: f32,
++    pub w: f32,
++    pub h: f32,
++    /// Reference pixels (1080 high) to the picture's.
++    pub s: f32,
++}
++
++impl Card {
++    pub fn of(w: u32, h: u32) -> Card {
++        let s = (h as f32 / 1080.0).max(0.62);
++        let margin = 30.0 * s;
++        let cw = (560.0 * s).min(w as f32 - 2.0 * margin);
++        Card { x: w as f32 - cw - margin, y: margin, w: cw, h: h as f32 - 2.0 * margin, s }
++    }
++    fn pad(&self) -> f32 {
++        28.0 * self.s
++    }
++    pub fn list_top(&self) -> f32 {
++        self.y + 152.0 * self.s
++    }
++    fn footer(&self) -> f32 {
++        self.y + self.h - 80.0 * self.s
++    }
++    pub fn list_bottom(&self) -> f32 {
++        self.footer() - 108.0 * self.s
++    }
++    pub fn row_h(&self) -> f32 {
++        54.0 * self.s
++    }
++    fn heading_h(&self) -> f32 {
++        38.0 * self.s
++    }
++    /// The two buttons at the foot: SAVE AND RESTART, CLOSE.
++    pub fn buttons(&self) -> [(f32, f32, f32, f32); 2] {
++        let (y0, y1) = (self.footer() - 4.0 * self.s, self.footer() + 46.0 * self.s);
++        let (x0, x3) = (self.x + self.pad(), self.x + self.w - self.pad());
++        let gap = 10.0 * self.s;
++        let split = x0 + (x3 - x0) * 0.64;
++        [(x0, y0, split - gap / 2.0, y1), (split + gap / 2.0, y0, x3, y1)]
++    }
++    /// The tabs' row.
++    pub fn tabs_y(&self) -> (f32, f32) {
++        (self.y + 96.0 * self.s, self.y + 130.0 * self.s)
++    }
++}
++
++fn font(face: &'static str, px: f32, weight: i32) -> Font {
++    (face, px.round().max(8.0) as u32, weight)
++}
++
++/// Text with its middle at `mid` (Segoe UI's x-height centred there).
++fn text(c: &mut Canvas, x: f32, mid: f32, t: &str, f: Font, rgb: Rgb) {
++    c.text(x, mid, t, f, rgb);
++}
++
++#[allow(dead_code)]
++fn text_right(c: &mut Canvas, right: f32, mid: f32, t: &str, f: Font, rgb: Rgb) -> f32 {
++    let w = c.width(t, f);
++    text(c, right - w, mid, t, f, rgb);
++    right - w
++}
++
++fn text_centre(c: &mut Canvas, centre: f32, mid: f32, t: &str, f: Font, rgb: Rgb) {
++    let w = c.width(t, f);
++    text(c, centre - w / 2.0, mid, t, f, rgb);
++}
++
++/// A rounded rectangle.
++fn rrect(c: &mut Canvas, (x0, y0, x1, y1): (f32, f32, f32, f32), r: f32, rgb: Rgb, a: f32) {
++    let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
++    c.shape((x0, y0, x1, y1), rgb, a, true, |px, py| {
++        let qx = (px - (x0 + x1) / 2.0).abs() - ((x1 - x0) / 2.0 - r);
++        let qy = (py - (y0 + y1) / 2.0).abs() - ((y1 - y0) / 2.0 - r);
++        let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
++        outside + qx.max(qy).min(0.0) - r
++    });
++}
++
++/// A rounded rectangle's edge, `t` thick.
++fn rrect_line(c: &mut Canvas, (x0, y0, x1, y1): (f32, f32, f32, f32), r: f32, t: f32, rgb: Rgb, a: f32) {
++    let r = r.min((x1 - x0) / 2.0).min((y1 - y0) / 2.0);
++    c.shape((x0, y0, x1, y1), rgb, a, true, |px, py| {
++        let qx = (px - (x0 + x1) / 2.0).abs() - ((x1 - x0) / 2.0 - r);
++        let qy = (py - (y0 + y1) / 2.0).abs() - ((y1 - y0) / 2.0 - r);
++        let outside = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
++        let d = outside + qx.max(qy).min(0.0) - r;
++        (d + t / 2.0).abs() - t / 2.0
++    });
++}
++
++/// The card's own fill, top to bottom, rounded, `alpha` solid.
++fn card_fill(c: &mut Canvas, k: Card, alpha: f32) {
++    let (x0, y0, x1, y1) = (k.x, k.y, k.x + k.w, k.y + k.h);
++    let r = 26.0 * k.s;
++    let (w, h) = (c.w, c.h);
++    let px = c.px();
++    for y in (y0.floor() as i32).max(0)..(y1.ceil() as i32).min(h) {
++        let fy = y as f32 + 0.5;
++        let col = super::mix_rgb(CARD_TOP, CARD_BOTTOM, ((fy - y0) / (y1 - y0)).clamp(0.0, 1.0));
++        for x in (x0.floor() as i32).max(0)..(x1.ceil() as i32).min(w) {
++            let fx = x as f32 + 0.5;
++            let qx = (fx - (x0 + x1) / 2.0).abs() - ((x1 - x0) / 2.0 - r);
++            let qy = (fy - (y0 + y1) / 2.0).abs() - ((y1 - y0) / 2.0 - r);
++            let d = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt() + qx.max(qy).min(0.0) - r;
++            let cover = (0.5 - d).clamp(0.0, 1.0);
++            if cover > 0.0 {
++                Canvas::put(px, w, h, x, y, col, alpha * cover, true);
++            }
++        }
++    }
++    rrect_line(c, (x0, y0, x1, y1), r, (1.2 * k.s).max(1.0), WHITE, 0.10);
++}
++
++/// The launcher's badge: a dark tile, a sun cut by stripes, "VI".
++/// The launcher's mark as it draws it (`LARP_VI_ICON`, a file the launcher writes: "VIBGRA01",
++/// width and height as little-endian u32, then the rows of premultiplied BGRA pixels); none
++/// without it, or if it cannot be read.
++fn mark() -> Option<&'static (u32, u32, Vec<u8>)> {
++    static MARK: std::sync::OnceLock<Option<(u32, u32, Vec<u8>)>> = std::sync::OnceLock::new();
++    MARK.get_or_init(|| {
++        let bytes = std::fs::read(std::env::var_os("LARP_VI_ICON")?).ok()?;
++        if bytes.len() < 16 || &bytes[..8] != b"VIBGRA01" {
++            return None;
++        }
++        let w = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
++        let h = u32::from_le_bytes(bytes[12..16].try_into().ok()?);
++        let px = bytes[16..].to_vec();
++        (w > 0 && h > 0 && w <= 1024 && h <= 1024 && px.len() == (w * h * 4) as usize).then_some((w, h, px))
++    })
++    .as_ref()
++}
++
++/// The launcher's mark on a `size` square at `(x, y)`, each pixel the mean of those it covers.
++fn place_mark(c: &mut Canvas, x: f32, y: f32, size: f32, (mw, mh, src): &(u32, u32, Vec<u8>)) {
++    let (w, h) = (c.w, c.h);
++    let (x0, y0, n) = (x.round() as i32, y.round() as i32, size.round().max(1.0) as i64);
++    let (mw, mh) = (i64::from(*mw), i64::from(*mh));
++    let dst = c.px();
++    for dy in 0..n {
++        let (sy0, sy1) = (dy * mh / n, ((dy + 1) * mh / n).max(dy * mh / n + 1).min(mh));
++        for dx in 0..n {
++            let (sx0, sx1) = (dx * mw / n, ((dx + 1) * mw / n).max(dx * mw / n + 1).min(mw));
++            let mut sum = [0f32; 4];
++            let mut count = 0f32;
++            for sy in sy0..sy1 {
++                for sx in sx0..sx1 {
++                    let i = ((sy * mw + sx) * 4) as usize;
++                    for k in 0..4 {
++                        sum[k] += f32::from(src[i + k]);
++                    }
++                    count += 1.0;
++                }
++            }
++            if count == 0.0 || sum[3] <= 0.0 {
++                continue;
++            }
++            // Premultiplied: the colour is the sum over the alpha's.
++            let a = sum[3] / count / 255.0;
++            let colour = |k: usize| (sum[k] / sum[3] * 255.0).round().clamp(0.0, 255.0) as u8;
++            Canvas::put(dst, w, h, x0 + dx as i32, y0 + dy as i32, (colour(2), colour(1), colour(0)), a, true);
++        }
++    }
++}
++
++fn badge(c: &mut Canvas, x: f32, y: f32, size: f32) {
++    if let Some(m) = mark() {
++        place_mark(c, x, y, size, m);
++        return;
++    }
++    rrect(c, (x, y, x + size, y + size), size * 0.24, (0x1B, 0x10, 0x2E), 1.0);
++    let (cx, cy, r) = (x + size * 0.58, y + size * 0.42, size * 0.26);
++    c.shape((cx - r, cy - r, cx + r, cy + r), ORANGE, 1.0, true, |px, py| ((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r);
++    c.shape((cx - r, cy - r, cx + r, cy), PINK, 0.85, true, |px, py| {
++        (((px - cx).powi(2) + (py - cy).powi(2)).sqrt() - r).max(py - cy + r * 0.15)
++    });
++    for i in 0..3 {
++        let yy = cy + r * (0.15 + 0.25 * i as f32);
++        c.rect(cx - r, yy, cx + r, yy + size * 0.035, (0x1B, 0x10, 0x2E), 1.0, true);
++    }
++    let f = font(SEGOE_SEMI, size * 0.56, 800);
++    text(c, x + size * 0.08, y + size * 0.6, "VI", f, WHITE);
++}
++
++/// A value between arrows in a pill, ending at `right`.
++fn stepper(c: &mut Canvas, k: Card, right: f32, mid: f32, value: &str, room: f32, arrows: bool, dim: bool) -> f32 {
++    let f = font(SEGOE_SEMI, 15.0 * k.s, 600);
++    let shown = c.fitted(value, f, room);
++    let tw = c.width(&shown, f);
++    let side = if arrows { 30.0 * k.s } else { 16.0 * k.s };
++    let (x0, x1) = (right - tw - 2.0 * side, right);
++    let h = 32.0 * k.s;
++    rrect(c, (x0, mid - h / 2.0, x1, mid + h / 2.0), h / 2.0, WHITE, 0.07);
++    let ink = if dim { (0x8A, 0x8A, 0x98) } else { WHITE };
++    text(c, x0 + side, mid, &shown, f, ink);
++    if arrows {
++        let ch = 9.0 * k.s;
++        c.chevron(x0 + 15.0 * k.s, mid, ch, false, (0xA0, 0xA0, 0xAE));
++        c.chevron(x1 - 15.0 * k.s, mid, ch, true, (0xA0, 0xA0, 0xAE));
++    }
++    x0
++}
++
++/// A switch, ending at `right`.
++fn switch(c: &mut Canvas, k: Card, right: f32, mid: f32, on: f32, dim: bool) {
++    let (w, h) = (46.0 * k.s, 26.0 * k.s);
++    let x = right - w;
++    let track = (x, mid - h / 2.0, right, mid + h / 2.0);
++    rrect(c, track, h / 2.0, WHITE, 0.16 * (1.0 - on));
++    if on > 0.0 {
++        rrect(c, track, h / 2.0, PS_BLUE, on * if dim { 0.5 } else { 1.0 });
++    }
++    let r = h / 2.0 - 3.0 * k.s;
++    let cx = x + h / 2.0 + (w - h) * on;
++    c.disc(cx, mid, r, WHITE);
++}
++
++/// A button at the foot.
++fn button(c: &mut Canvas, k: Card, b: (f32, f32, f32, f32), word: &str, primary: bool, focused: bool, hovered: bool) {
++    let r = (b.3 - b.1) / 2.0;
++    if primary {
++        rrect(c, b, r, if hovered { (0xE8, 0xE8, 0xF0) } else { WHITE }, 1.0);
++    } else {
++        rrect(c, b, r, WHITE, if hovered { 0.16 } else { 0.08 });
++        rrect_line(c, b, r, (1.2 * k.s).max(1.0), WHITE, 0.14);
++    }
++    if focused {
++        let g = 4.0 * k.s;
++        rrect_line(c, (b.0 - g, b.1 - g, b.2 + g, b.3 + g), r + g, (2.4 * k.s).max(1.5), PS_CYAN, 1.0);
++    }
++    let f = font(SEGOE_SEMI, 16.5 * k.s, 600);
++    let word = c.fitted(word, f, b.2 - b.0 - 20.0 * k.s);
++    text_centre(c, (b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0, &word, f, if primary { INK } else { WHITE });
++}
++
++/// Where a line of the list is (its top), the list scrolled so the line picked is in sight.
++pub(super) fn line_tops(v: &View, k: Card) -> (Vec<(f32, f32)>, f32) {
++    let mut ys = Vec::with_capacity(v.lines.len());
++    let mut y = k.list_top();
++    for l in &v.lines {
++        let h = if matches!(l, Line::Heading(_)) { k.heading_h() } else { k.row_h() };
++        ys.push((y, y + h));
++        y += h;
++    }
++    let (top, bottom) = (k.list_top(), k.list_bottom());
++    let mut scroll: f32 = 0.0;
++    if let Some(&(_, end)) = ys.get(v.picked) {
++        let at = v.picked;
++        let first = if at > 0 && matches!(v.lines[at - 1], Line::Heading(_)) { at - 1 } else { at };
++        if end > bottom {
++            scroll = end - bottom;
++        }
++        if ys[first].0 - scroll < top {
++            scroll = ys[first].0 - top;
++        }
++    }
++    let scroll = scroll.clamp(0.0, (y - bottom).max(0.0));
++    (ys, scroll)
++}
++
++/// The tabs' boxes (left, right) at their place, the row slid so the tab shown is in sight.
++pub(super) fn tab_boxes(c: &mut Canvas, v: &View, k: Card) -> Vec<(f32, f32)> {
++    let f = font(SEGOE_SEMI, 14.5 * k.s, 600);
++    let pad = 14.0 * k.s;
++    let gap = 4.0 * k.s;
++    let mut boxes = Vec::with_capacity(v.tabs.len());
++    let mut x = 0.0;
++    for name in &v.tabs {
++        let w = c.width(name, f) + 2.0 * pad;
++        boxes.push((x, x + w));
++        x += w + gap;
++    }
++    let room = k.w - 2.0 * k.pad();
++    let (a, b) = boxes[v.tab.min(boxes.len() - 1)];
++    // The row starts at a whole tab: the first one from which the tab shown still fits.
++    let need = (b - room).max(0.0);
++    let shift = boxes.iter().map(|&(s, _)| s).find(|&s| s >= need - 0.5).unwrap_or(a).min(a);
++    let left = k.x + k.pad();
++    boxes.iter().map(|&(a, b)| (left + a - shift, left + b - shift)).collect()
++}
++
++/// The picture of `v` for an output `w` x `h`, still: see [`paint_posed`].
++pub(super) fn paint(v: &View, w: u32, h: u32) -> Option<(u32, u32, Vec<[u8; 4]>)> {
++    paint_posed(v, w, h, Pose::STILL)
++}
++
++/// The strip at the right of an output `w` x `h` the card is painted in: its width.
++pub(super) fn strip_width(w: u32, h: u32) -> u32 {
++    let k = Card::of(w, h);
++    (k.w + 2.0 * (w as f32 - k.x - k.w)).ceil().min(w as f32) as u32
++}
++
++/// Where `f` is between the boxes of `at`'s whole neighbours (`at` 1.5: half way from 1 to 2).
++fn between(boxes: &[(f32, f32)], at: f32) -> Option<(f32, f32)> {
++    let last = boxes.len().checked_sub(1)?;
++    let at = at.clamp(0.0, last as f32);
++    let (i, f) = (at.floor() as usize, at.fract());
++    let (a, b) = (boxes[i], boxes[(i + 1).min(last)]);
++    Some((a.0 + (b.0 - a.0) * f, a.1 + (b.1 - a.1) * f))
++}
++
++/// The picture of `v` for an output `w` x `h`, with its moving parts at `pose`: the strip at
++/// the output's right edge the card is in (the overlay puts it there), outside the card
++/// see-through. What each part does is kept for the mouse ([`hit_at`]).
++pub(super) fn paint_posed(v: &View, w: u32, h: u32, pose: Pose) -> Option<(u32, u32, Vec<[u8; 4]>)> {
++    if w < 320 || h < 240 {
++        return None;
++    }
++    let sw = strip_width(w, h);
++    let mut c = Canvas::new(sw, h, v.chinese)?;
++    // Every pixel see-through to start with (alpha 1: not GDI's letters, which leave 0).
++    for p in c.px().chunks_exact_mut(4) {
++        p.copy_from_slice(&[0, 0, 0, 1]);
++    }
++    let mut hits: Vec<(Area, Hit)> = Vec::new();
++    let mut k = Card::of(sw, h);
++    // Sliding in or out: the card further right, cut by the strip's edge.
++    k.x += pose.slide.clamp(0.0, 1.0) * sw as f32;
++    let see = f32::from(v.see.min(60)) / 100.0;
++    card_fill(&mut c, k, 1.0 - see * 0.5);
++    let pad = k.pad();
++    let (left, right) = (k.x + pad, k.x + k.w - pad);
++
++    // The heading: the badge, "Settings", and whose it is.
++    let bs = 56.0 * k.s;
++    badge(&mut c, left, k.y + 26.0 * k.s, bs);
++    text(&mut c, left + bs + 14.0 * k.s, k.y + 46.0 * k.s, &v.title, font(SEGOE_LIGHT, 30.0 * k.s, 300), WHITE);
++    text(&mut c, left + bs + 15.0 * k.s, k.y + 72.0 * k.s, "VI Launcher  ·  CNF (larp)", font(SEGOE, 13.0 * k.s, 400), (0x9A, 0x9A, 0xA8));
++
++    // The tabs: pills, the one shown white (gliding to a new one); what does not fit is left
++    // out, an arrow says so.
++    let (ty0, ty1) = k.tabs_y();
++    let tmid = (ty0 + ty1) / 2.0;
++    let tf = font(SEGOE_SEMI, 14.5 * k.s, 600);
++    let boxes = tab_boxes(&mut c, v, k);
++    let (more_l, more_r) = (boxes.first().is_some_and(|b| b.0 < left - 0.5), boxes.last().is_some_and(|b| b.1 > right + 0.5));
++    let pill_at = pose.pill.unwrap_or(v.tab as f32);
++    if let Some((a, b)) = between(&boxes, pill_at) {
++        let (a, b) = (a.max(left), b.min(right));
++        if b > a {
++            rrect(&mut c, (a, ty0, b, ty1), (ty1 - ty0) / 2.0, WHITE, 1.0);
++            // The tabs have the focus: a ring round the pill, as round a line.
++            if v.tabs_focus {
++                let o = 4.0 * k.s;
++                rrect_line(&mut c, (a - o, ty0 - o, b + o, ty1 + o), (ty1 - ty0) / 2.0 + o, (2.0 * k.s).max(1.5), WHITE, 0.95);
++            }
++        }
++    }
++    for (i, (name, &(a, b))) in v.tabs.iter().zip(&boxes).enumerate() {
++        if a < left - 0.5 || b > right + 0.5 {
++            continue;
++        }
++        let under_pill = (pill_at - i as f32).abs() < 0.5;
++        let hovered = pose.hover == Some(Hit::Tab(i));
++        if hovered && !under_pill {
++            rrect(&mut c, (a, ty0, b, ty1), (ty1 - ty0) / 2.0, WHITE, 0.10);
++        }
++        let ink = if under_pill { INK } else if hovered { WHITE } else { (0xC8, 0xC8, 0xD2) };
++        text_centre(&mut c, (a + b) / 2.0, tmid, name, tf, ink);
++        hits.push(((a, ty0, b, ty1), Hit::Tab(i)));
++    }
++    if more_l {
++        c.chevron(left - 12.0 * k.s, tmid, 10.0 * k.s, false, WHITE);
++        if v.tab > 0 {
++            hits.push(((left - 26.0 * k.s, ty0, left, ty1), Hit::Tab(v.tab - 1)));
++        }
++    }
++    if more_r {
++        c.chevron(right + 12.0 * k.s, tmid, 10.0 * k.s, true, WHITE);
++        hits.push(((right, ty0, right + 26.0 * k.s, ty1), Hit::Tab((v.tab + 1).min(v.tabs.len().saturating_sub(1)))));
++    }
++
++    // The list, slid in from the side a new tab was picked on.
++    let (ys, scroll) = line_tops(v, k);
++    let (top, bottom) = (k.list_top(), k.list_bottom());
++    let dx = pose.list * 26.0 * k.s;
++    let (left, right) = (left + dx, right + dx);
++    let label_f = font(SEGOE, 16.5 * k.s, 400);
++    let head_f = font(SEGOE_SEMI, 12.5 * k.s, 600);
++    let in_list = !v.ask_reset && v.choosing.is_none();
++    // The focus ring: at the line picked, or gliding to it.
++    if v.button.is_none() && !v.tabs_focus && !v.lines.is_empty() {
++        let tops: Vec<(f32, f32)> = ys.iter().map(|&(a, b)| (a - scroll, b - scroll)).collect();
++        if let Some((y0, y1)) = between(&tops, pose.ring.unwrap_or(v.picked as f32)) {
++            if y0 >= top - 0.5 && y1 <= bottom + 0.5 {
++                let b = (left - 14.0 * k.s, y0 + 3.0 * k.s, right + 14.0 * k.s, y1 - 3.0 * k.s);
++                rrect(&mut c, b, 12.0 * k.s, WHITE, 0.07);
++                rrect_line(&mut c, b, 12.0 * k.s, (2.2 * k.s).max(1.5), WHITE, 0.95);
++            }
++        }
++    }
++    let mut row_no = 0usize;
++    for (i, (l, &(y0, y1))) in v.lines.iter().zip(&ys).enumerate() {
++        let this_row = row_no;
++        if matches!(l, Line::Row { .. }) {
++            row_no += 1;
++        }
++        let (y0, y1) = (y0 - scroll, y1 - scroll);
++        if y0 < top - 0.5 || y1 > bottom + 0.5 {
++            continue;
++        }
++        // A heading is not left at the foot without its first line.
++        if matches!(l, Line::Heading(_)) && ys.get(i + 1).is_some_and(|&(_, next)| next - scroll > bottom + 0.5) {
++            continue;
++        }
++        let mid = (y0 + y1) / 2.0;
++        match l {
++            Line::Heading(title) => {
++                text(&mut c, left, y1 - 12.0 * k.s, title, head_f, PINK);
++            }
++            Line::Row { label, value, values, control, dim, pending } => {
++                let row_box = (left - 14.0 * k.s, y0 + 3.0 * k.s, right + 14.0 * k.s, y1 - 3.0 * k.s);
++                if pose.hover == Some(Hit::Row(this_row)) && (i != v.picked || v.button.is_some()) {
++                    rrect(&mut c, row_box, 12.0 * k.s, WHITE, 0.05);
++                }
++                if in_list {
++                    let hit_y0 = y0 - 0.5 * k.s;
++                    let hit_y1 = y1 + 0.5 * k.s;
++                    hits.push(((row_box.0, hit_y0, row_box.2, hit_y1), Hit::Row(this_row)));
++                }
++                let ink = if *dim { (0x8A, 0x8A, 0x98) } else { WHITE };
++                if *pending {
++                    c.disc(left - 6.0 * k.s, mid, 3.0 * k.s, PINK);
++                }
++                let label_room = (right - left) * 0.52;
++                let shown = c.fitted(label, label_f, label_room);
++                text(&mut c, left, mid, &shown, label_f, ink);
++                let label_end = left + c.width(&shown, label_f);
++                match control {
++                    Control::Switch(on) => {
++                        let t = match pose.knob {
++                            Some((line, t)) if line == i => t,
++                            _ => f32::from(u8::from(*on)),
++                        };
++                        switch(&mut c, k, right, mid, t, *dim);
++                    }
++                    Control::Choice => {
++                        let room = (right - label_end - 90.0 * k.s).max(80.0 * k.s);
++                        let arrows = values.len() > 1;
++                        let x0 = stepper(&mut c, k, right, mid, value, room, arrows, *dim);
++                        if arrows && in_list {
++                            let (s0, s1) = (mid - 18.0 * k.s, mid + 18.0 * k.s);
++                            hits.push(((x0 - 4.0 * k.s, s0, x0 + 30.0 * k.s, s1), Hit::Step(this_row, false)));
++                            hits.push(((right - 30.0 * k.s, s0, right + 6.0 * k.s, s1), Hit::Step(this_row, true)));
++                        }
++                    }
++                }
++            }
++        }
++    }
++    let (left, right) = (left - dx, right - dx);
++    // More above or below: a thin bar at the card's right edge.
++    let total = ys.last().map_or(0.0, |l| l.1) - top;
++    if total > bottom - top + 0.5 {
++        let x = k.x + k.w - 10.0 * k.s;
++        let shown = (bottom - top) / total;
++        let t0 = top + (bottom - top) * (scroll / total);
++        let t1 = (t0 + (bottom - top) * shown).min(bottom);
++        rrect(&mut c, (x - 2.0 * k.s, t0, x + 2.0 * k.s, t1), 2.0 * k.s, WHITE, 0.25);
++    }
++
++    // What the line picked does: a box under the list.
++    let hb = (left - 14.0 * k.s, bottom + 6.0 * k.s, right + 14.0 * k.s, k.footer() - 20.0 * k.s);
++    rrect(&mut c, hb, 14.0 * k.s, WHITE, 0.05);
++    let help_f = font(SEGOE, 13.5 * k.s, 400);
++    let small_f = font(SEGOE, 13.0 * k.s, 400);
++    let room = hb.2 - hb.0 - 28.0 * k.s;
++    let step = 19.0 * k.s;
++    let mut hy = hb.1 + 18.0 * k.s;
++    let last = hb.3 - 10.0 * k.s;
++    let say = |c: &mut Canvas, hy: &mut f32, t: &str, f: Font, ink: Rgb| {
++        for l in c.wrap(t, f, room) {
++            if *hy > last {
++                return;
++            }
++            text(c, hb.0 + 14.0 * k.s, *hy, &l, f, ink);
++            *hy += step;
++        }
++    };
++    if let Some(note) = &v.foot_note {
++        say(&mut c, &mut hy, note, small_f, PINK);
++    }
++    say(&mut c, &mut hy, &v.help_text, help_f, (0xD0, 0xD0, 0xDA));
++    for note in &v.notes {
++        let (warn, plain) = note.split_once('\t').unwrap_or((note.as_str(), ""));
++        if !warn.is_empty() {
++            say(&mut c, &mut hy, warn, small_f, (0xFB, 0xBF, 0x24));
++        }
++        if !plain.is_empty() {
++            say(&mut c, &mut hy, plain, small_f, (0x8A, 0x8A, 0x98));
++        }
++    }
++
++    // The buttons.
++    let [save, close] = k.buttons();
++    if !v.ask_reset {
++        let hov = |b| pose.hover == Some(Hit::Button(b));
++        button(&mut c, k, save, &v.words.save_restart, true, v.button == Some(0), hov(0));
++        button(&mut c, k, close, &v.words.close, false, v.button == Some(1), hov(1));
++        if v.choosing.is_none() {
++            hits.push((save, Hit::Button(0)));
++            hits.push((close, Hit::Button(1)));
++        }
++    }
++
++    // Choosing from a line's values: a list over the card's list.
++    if let Some(at) = v.choosing {
++        let n = v.options.len();
++        let rh = 38.0 * k.s;
++        let box_h = (rh * n as f32 + 16.0 * k.s).min(bottom - top);
++        let (bx0, bx1) = (left - 6.0 * k.s, right + 6.0 * k.s);
++        let mid_line = ys.get(v.picked).map_or(top, |l| (l.0 + l.1) / 2.0 - scroll);
++        let by0 = (mid_line - box_h / 2.0).clamp(top, bottom - box_h);
++        rrect(&mut c, (bx0 - 4.0 * k.s, by0 - 4.0 * k.s, bx1 + 4.0 * k.s, by0 + box_h + 4.0 * k.s), 18.0 * k.s, (0x05, 0x05, 0x0A), 0.6);
++        rrect(&mut c, (bx0, by0, bx1, by0 + box_h), 16.0 * k.s, (0x20, 0x21, 0x33), 1.0);
++        rrect_line(&mut c, (bx0, by0, bx1, by0 + box_h), 16.0 * k.s, (1.2 * k.s).max(1.0), WHITE, 0.14);
++        hits.push(((bx0, by0, bx1, by0 + box_h), Hit::Popup));
++        let fits = ((box_h - 16.0 * k.s) / rh).floor().max(1.0) as usize;
++        let first = at.saturating_sub(fits / 2).min(n.saturating_sub(fits));
++        let f = font(SEGOE, 15.5 * k.s, 400);
++        let fb = font(SEGOE_SEMI, 15.5 * k.s, 600);
++        for (j, (o, current)) in v.options.iter().enumerate().skip(first).take(fits) {
++            let y0 = by0 + 8.0 * k.s + rh * (j - first) as f32;
++            let line = (bx0 + 6.0 * k.s, y0 + 2.0 * k.s, bx1 - 6.0 * k.s, y0 + rh - 2.0 * k.s);
++            if j == at {
++                rrect(&mut c, line, 10.0 * k.s, PS_BLUE, 1.0);
++            }
++            hits.push((line, Hit::Choice(j)));
++            let shown = c.fitted(o, if *current { fb } else { f }, bx1 - bx0 - 60.0 * k.s);
++            text(&mut c, bx0 + 18.0 * k.s, y0 + rh / 2.0, &shown, if *current { fb } else { f }, WHITE);
++            if *current {
++                c.disc(bx1 - 22.0 * k.s, y0 + rh / 2.0, 4.0 * k.s, if j == at { WHITE } else { PS_CYAN });
++            }
++        }
++    }
++
++    // Reset the tab? Over the card.
++    if v.ask_reset {
++        rrect(&mut c, (k.x, k.y, k.x + k.w, k.y + k.h), 26.0 * k.s, (0x08, 0x08, 0x10), 0.92);
++        let big = font(SEGOE_LIGHT, 28.0 * k.s, 300);
++        let mut yy = k.y + k.h * 0.38;
++        for l in c.wrap(&v.words.reset_title, big, k.w - 2.0 * pad) {
++            text(&mut c, left, yy, &l, big, WHITE);
++            yy += 36.0 * k.s;
++        }
++        yy += 10.0 * k.s;
++        for l in c.wrap(&v.words.reset_text, help_f, k.w - 2.0 * pad) {
++            text(&mut c, left, yy, &l, help_f, (0xD0, 0xD0, 0xDA));
++            yy += step;
++        }
++        let keys = if v.pad { ("A", "B") } else { ("Enter", "Esc") };
++        button(&mut c, k, save, &format!("{}  ({})", v.words.yes, keys.0), true, false, pose.hover == Some(Hit::Yes));
++        button(&mut c, k, close, &format!("{}  ({})", v.words.no, keys.1), false, false, pose.hover == Some(Hit::No));
++        hits.push((save, Hit::Yes));
++        hits.push((close, Hit::No));
++    }
++    // Sliding, nothing is where it is drawn: no part answers the mouse.
++    if pose.slide > 0.001 {
++        hits.clear();
++    }
++    *HITS.lock().unwrap_or_else(|e| e.into_inner()) = hits;
++    Some((sw, h, finish(c)))
++}
++
++/// The picture as RGBA: GDI's letters (alpha left at 0) made solid, the see-through parts
++/// as they were painted (their colour was mixed over black: taken back out).
++fn finish(mut c: Canvas) -> Vec<[u8; 4]> {
++    c.px()
++        .chunks_exact(4)
++        .map(|p| match p[3] {
++            0 => [p[2], p[1], p[0], 255],
++            1 => [0, 0, 0, 0],
++            255 => [p[2], p[1], p[0], 255],
++            a => {
++                let k = 255.0 / f32::from(a);
++                let un = |v: u8| (f32::from(v) * k).round().min(255.0) as u8;
++                [un(p[2]), un(p[1]), un(p[0]), a]
++            }
++        })
++        .collect()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::super::{Words, mix_rgb};
++    use super::*;
++
++    fn sample(tab: usize, picked: usize, choosing: Option<usize>, button: Option<usize>, ru: bool) -> View {
++        let row = |label: &str, value: &str, values: &[&str], control: Control| Line::Row {
++            label: label.into(),
++            value: value.into(),
++            values: values.iter().map(|v| v.to_string()).collect(),
++            control,
++            dim: false,
++            pending: false,
++        };
++        let (tabs, lines): (Vec<&str>, Vec<Line>) = if ru {
++            (
++                vec!["Картинка", "Экран", "Управление", "Система", "Для опытных"],
++                vec![
++                    row("Пресет «Производительность»", "выкл", &["a", "b"], Control::Switch(false)),
++                    row("Апскейлер", "DLSS", &["По умолчанию (larp): DLSS", "выкл", "DLSS", "FSR", "DittoSR"], Control::Choice),
++                    row("Режим апскейлера", "качество · 1280 × 720", &["a", "b", "c"], Control::Choice),
++                    row("Масштаб рендера (игры)", "2/3 · 1280 × 720", &["a", "b"], Control::Choice),
++                    row("Резкость апскейлера", "выкл", &["a", "b"], Control::Choice),
++                    row("Генерация кадров", "2x", &["a", "b"], Control::Choice),
++                    row("Генератор кадров", "DLSS", &["a", "b"], Control::Choice),
++                    row("MFG Unlocker (мод, RTX 20/30)", "выкл", &["a", "b"], Control::Switch(false)),
++                    row("NVIDIA Reflex", "вкл", &["a", "b"], Control::Choice),
++                    row("ременное сглаживание (TAA)", "1", &["a", "b"], Control::Choice),
++                    row("Детализация текстур", "полная", &["a", "b"], Control::Choice),
++                    row("Гамма", "14", &["a", "b"], Control::Choice),
++                ],
++            )
++        } else {
++            (vec!["Display", "Controls", "HUD and stats", "Memory", "Upscaling", "Frames"], vec![Line::Heading("Upscaler".into()), row("Upscaler", "DLSS", &["a", "b"], Control::Choice)])
++        };
++        View {
++            chinese: false,
++            title: if ru { "Настройки" } else { "Settings" }.into(),
++            tabs: tabs.iter().map(|t| t.to_string()).collect(),
++            tab,
++            lines,
++            picked,
++            help_title: "Апскейлер".into(),
++            help_text: "Чем увеличивать картинку: NVIDIA DLSS, AMD FSR (FSR 4 на картах AMD, где он есть, иначе FSR 3.1) или DittoSR вместо апскейлера самой игры, который рисует в двух третях размера (выкл).".into(),
++            options: ["По умолчанию (larp): DLSS", "выкл", "DLSS", "FSR", "DittoSR"].iter().enumerate().map(|(i, o)| (o.to_string(), i == 2)).collect(),
++            choosing,
++            notes: vec!["Действует сразу: игра пересоздаёт ресурсы рендера.	Сейчас: DLSS отвечает.".into()],
++            foot_note: None,
++            pad: false,
++            ask_reset: false,
++            button,
++            tabs_focus: false,
++            see: 20,
++            text: 1.0,
++            words: Words {
++                options: "Варианты".into(),
++                buttons: [("".into(), 'Y'), ("".into(), 'X'), ("".into(), 'T'), ("".into(), 'A'), ("".into(), 'B')],
++                reset_title: "Сбросить настройки по умолчанию?".into(),
++                reset_text: "Настройки этой вкладки вернутся к значениям по умолчанию.".into(),
++                yes: "Да".into(),
++                no: "Нет".into(),
++                save_restart: "Сохранить и перезапустить".into(),
++                close: "Закрыть".into(),
++            },
++        }
++    }
++
++    /// The card over a sunset, as a BMP (`LARP_VI_PREVIEW` names the folder).
++    fn save(v: &View, name: &str) {
++        save_posed(v, name, Pose::STILL);
++    }
++
++    fn save_posed(v: &View, name: &str, pose: Pose) {
++        let Ok(dir) = std::env::var("LARP_VI_PREVIEW") else { return };
++        let (w, h) = (1920u32, 1080u32);
++        let (sw, _, strip) = paint_posed(v, w, h, pose).expect("painted");
++        // The strip at the right of the output, as the overlay puts it.
++        let px: Vec<[u8; 4]> = (0..w * h)
++            .map(|i| {
++                let (x, y) = (i % w, i / w);
++                if x + sw >= w { strip[(y * sw + x + sw - w) as usize] } else { [0, 0, 0, 0] }
++            })
++            .collect();
++        let mut bmp = Vec::new();
++        let size = 54 + w * h * 3;
++        bmp.extend_from_slice(b"BM");
++        bmp.extend_from_slice(&size.to_le_bytes());
++        bmp.extend_from_slice(&[0; 4]);
++        bmp.extend_from_slice(&54u32.to_le_bytes());
++        bmp.extend_from_slice(&40u32.to_le_bytes());
++        bmp.extend_from_slice(&(w as i32).to_le_bytes());
++        bmp.extend_from_slice(&(-(h as i32)).to_le_bytes());
++        bmp.extend_from_slice(&1u16.to_le_bytes());
++        bmp.extend_from_slice(&24u16.to_le_bytes());
++        bmp.extend_from_slice(&[0; 24]);
++        for y in 0..h {
++            let back = mix_rgb((0x2A, 0x4A, 0x6B), (0xC9, 0x77, 0x4F), y as f32 / h as f32);
++            for x in 0..w {
++                let p = px[(y * w + x) as usize];
++                let a = f32::from(p[3]) / 255.0;
++                let m = |f: u8, b: u8| (f32::from(f) * a + f32::from(b) * (1.0 - a)).round() as u8;
++                bmp.extend_from_slice(&[m(p[2], back.2), m(p[1], back.1), m(p[0], back.0)]);
++            }
++        }
++        std::fs::write(std::path::Path::new(&dir).join(name), bmp).unwrap();
++    }
++
++    #[test]
++    fn the_card_is_painted() {
++        save(&sample(0, 1, None, None, true), "list.bmp");
++        save(&sample(0, 1, Some(2), None, true), "choosing.bmp");
++        save(&sample(4, 1, None, Some(0), true), "buttons.bmp");
++        let mut v = sample(0, 1, None, None, false);
++        v.ask_reset = true;
++        save(&v, "reset.bmp");
++        // Mid-motion: the ring between two lines, the pill between two tabs, a knob half over,
++        // the rows coming in, a row under the mouse; and the card half in.
++        let pose = Pose { slide: 0.0, ring: Some(2.5), pill: Some(1.5), list: 0.3, knob: Some((7, 0.5)), hover: Some(Hit::Row(5)) };
++        save_posed(&sample(1, 3, None, None, true), "moving.bmp", pose);
++        save_posed(&sample(0, 1, None, None, true), "sliding.bmp", Pose { slide: 0.45, ..Pose::STILL });
++        // The mouse: a row, its arrows, a tab, a button where they are painted.
++        let (sw, _, _) = paint(&sample(0, 1, None, None, true), 1920, 1080).expect("painted");
++        assert_eq!(sw, strip_width(1920, 1080));
++        let k = Card::of(sw, 1080);
++        let mid_row1 = k.list_top() + k.row_h() * 1.5;
++        assert_eq!(hit_at(k.x + 60.0, mid_row1), Some(Hit::Row(1)));
++        assert_eq!(hit_at(k.x + k.w - k.pad() - 10.0, mid_row1), Some(Hit::Step(1, true)));
++        let (ty0, ty1) = k.tabs_y();
++        assert_eq!(hit_at(k.x + k.pad() + 10.0, (ty0 + ty1) / 2.0), Some(Hit::Tab(0)));
++        let [save_b, _] = k.buttons();
++        assert_eq!(hit_at((save_b.0 + save_b.2) / 2.0, (save_b.1 + save_b.3) / 2.0), Some(Hit::Button(0)));
++        assert!(hit_at(1.0, 1.0).is_none());
++        assert!(paint(&sample(0, 1, None, None, true), 640, 360).is_some());
++    }
++}
+diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
+index e600d1d..d529e4f 100644
+--- a/crates/larp-hle/src/settings/menu.rs
++++ b/crates/larp-hle/src/settings/menu.rs
+@@ -12,7 +12,7 @@ use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
+ 
+ use crate::modules::gameinput::mouse;
+ 
+-use super::{Pick, QUEUED, State, file, save, state};
++use super::{Pick, State, file, save, state};
+ 
+ /// The menu's actions, as bits of what is held.
+ pub const UP: u32 = 1;
+@@ -160,6 +160,10 @@ pub(super) fn set_value(s: &mut State, key: &str, to: Option<&str>) {
+ 
+ /// Whether the classic panel is shown: it is unless the menu file asks for the new look.
+ pub(super) fn classic(s: &State) -> bool {
++    // The VI look is the menu: never the classic panel under it.
++    if super::look::vi_look() {
++        return false;
++    }
+     value(s, "style").as_deref() != Some("new")
+ }
+ 
+@@ -287,9 +291,9 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+                 raw_vks
+                     .iter()
+                     .copied()
+-                    .find(|&vk| vk != 0x79 && !is_modifier(vk))
++                    .find(|&vk| vk != 0x79 && vk != 0x70 && !is_modifier(vk))
+             })
+-            .or_else(|| raw_vks.iter().copied().find(|&vk| vk != 0x79));
++            .or_else(|| raw_vks.iter().copied().find(|&vk| vk != 0x79 && vk != 0x70));
+         if let Some(vk) = key_vk {
+             s.menu.rebind = None;
+             mouse::set_capturing_rebind(false);
+@@ -404,6 +408,8 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+ pub(super) fn close(s: &mut State) {
+     s.menu.open = false;
+     s.menu.look.choosing = None;
++    s.menu.look.tabs_focus = false;
++    s.menu.look.button = None;
+     super::set_menu_open(false);
+     s.menu.edit = None;
+     s.menu.rebind = None;
+@@ -412,7 +418,16 @@ pub(super) fn close(s: &mut State) {
+     s.menu.repeat = None;
+     s.menu.note = None;
+     s.menu.swallow = true;
+-    overlay::hide();
++    if super::look::vi_look() {
++        super::look::close_vi();
++    } else {
++        overlay::hide();
++    }
++}
++
++/// The menu as it stands, shown from the next present (the mouse's changes in VI's look).
++pub(super) fn show_now(s: &State) {
++    show(s);
+ }
+ 
+ fn keep_cursor_in_view(s: &mut State) {
+@@ -740,46 +755,16 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
+         Ok(()) => format!("written to {}", s.path.display()),
+         Err(e) => format!("not written to {} ({e})", s.path.display()),
+     };
+-    let opt = &mut s.opts[o];
+-    let when = match opt.when(s.live) {
+-        w @ (When::Now | When::Reset) if !def.target.in_block() => {
+-            opt.running = to;
+-            super::ours(def.target, to.map(|i| def.choices[i].value));
+-            if w == When::Now {
+-                "at once, by the layer"
+-            } else {
+-                "at the title's frame reset, which the layer asks for"
+-            }
+-            .to_owned()
+-        }
+-        w @ (When::Now | When::Reset) => {
+-            opt.queued = Some(to);
+-            QUEUED.store(true, std::sync::atomic::Ordering::Release);
+-            if w == When::Now {
+-                "at once"
+-            } else {
+-                "at once, by the title's frame reset"
+-            }
+-            .to_owned()
+-        }
+-        When::Start(why) => format!("at the next start ({why})"),
+-    };
++    // Nothing reaches the title while it runs: the file is written, the row shows what
++    // was picked, and Save and restart (or the next start) puts it in. Changing a
++    // renderer setting live (the upscaler's size, the quality presets) can leave the
++    // title at a few frames a second, so every change waits.
+     println!(
+-        "settings       menu: {} {} -> {}, {when}; {saved}",
++        "settings       menu: {} {} -> {}, after Save and restart; {saved}",
+         def.key,
+         was,
+         opt.text(to)
+     );
+-    if def.target == Target::Upscaler
+-        && s.live
+-        && let Some(taa) = s.opts.iter_mut().find(|opt| opt.def.key == "taa")
+-        && taa.wanted.is_none()
+-        && taa.running.is_none()
+-        && taa.env.is_none()
+-    {
+-        taa.queued = Some(None);
+-        QUEUED.store(true, std::sync::atomic::Ordering::Release);
+-    }
+ }
+ 
+ /// Words / characters of `text` in lines of at most `width` display columns.
+diff --git a/locales/en.json b/locales/en.json
+index d2ad7c0..dc3f01b 100644
+--- a/locales/en.json
++++ b/locales/en.json
+@@ -102,8 +102,8 @@
+         "look.start.invert_y.label": "Invert mouse Y axis",
+         "look.start.mfg_unlocker.about": "Enables the built-in multi-frame generation unlocker (2x to 6x on RTX 40/50) and loads an external mfg\\ DLL if present (RTX 30/20, needs NVIDIA Streamline's files in the streamline folder).",
+         "look.start.mfg_unlocker.label": "MFG Unlocker",
+-        "look.start.perf_overlay.about": "Shows the performance panel from the start; F9 still shows or hides it.",
+-        "look.start.perf_overlay.label": "Performance panel at start (F9)",
++        "look.start.perf_overlay.about": "Shows the performance panel from the start; F2 still shows or hides it.",
++        "look.start.perf_overlay.label": "Performance panel at start (F2)",
+         "look.start.prompts.about": "Which buttons the game shows: chosen by the controller connected (auto), Xbox, PlayStation or keyboard keys.",
+         "look.start.prompts.label": "Button icons",
+         "look.start.sensitivity.about": "How far the camera turns for the mouse’s movement (1 is the layer’s default).",
+@@ -170,6 +170,7 @@
+         "menu.when.env": "environment",
+         "menu.when.now": "now",
+         "menu.when.reset": "now, resets",
++        "menu.when.save_restart": "after Save and restart",
+         "menu.when.start": "next start",
+         "overlay.compiling_pipelines": "Compiling pipelines",
+         "overlay.loading_pipelines": "Loading cached pipelines",
+@@ -353,7 +354,7 @@
+         "setting.tex_lod_scale_slod3.label": "Texture distance, far 3",
+         "setting.tex_lod_scale_slod4.about": "Texture detail distance scale, far models, level 4.",
+         "setting.tex_lod_scale_slod4.label": "Texture distance, far 4",
+-        "setting.texture_detail.about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F9).",
++        "setting.texture_detail.about": "Streamed textures one or two levels coarser than the title asks for, at every distance: each level down takes about three quarters off the nearest textures' memory on the card. For a card whose memory fills (the VRAM row of the panel, F2).",
+         "setting.texture_detail.label": "Texture detail",
+         "setting.texture_quality.about": "Texture quality; no reader of it was found.",
+         "setting.texture_quality.label": "Texture quality",
+@@ -432,6 +433,14 @@
+         "status.taken_next_start": "Taken at the next start.",
+         "status.texture_drop_inactive": "not in effect: the title's band choice is not the layer's on this build",
+         "status.upscaler_missing": "{0} not there: {1}.",
+-        "status.waits_frame_reset": "Waits for the title's frame reset."
++        "status.waits_frame_reset": "Waits for the title's frame reset.",
++        "vi.close": "Close",
++        "vi.save_restart": "Save and restart",
++        "vi.title": "Settings",
++        "vi.tab.picture": "Picture",
++        "vi.tab.display": "Display",
++        "vi.tab.controls": "Controls",
++        "vi.tab.system": "System",
++        "vi.tab.advanced": "Advanced"
+     }
+ }
+diff --git a/locales/ru.json b/locales/ru.json
+new file mode 100644
+index 0000000..9d5f739
+--- /dev/null
++++ b/locales/ru.json
+@@ -0,0 +1,445 @@
++{
++  "tag": "ru",
++  "name": "Русский",
++  "aliases": [
++    "ru-RU"
++  ],
++  "messages": {
++    "advisor.nv_heap_fix": "[советник] Исправить один раз из PowerShell от имени администратора: larp.exe nv-profile --mb 2048",
++    "advisor.nv_heap_warn": "[советник] Куча шейдеров NVIDIA на стандартных 512 МиБ (бывают вылеты 0x887A0005 Device Lost).",
++    "advisor.ram_below_rated": "[советник] Память работает на {0} МТ/с (рассчитана на {1} МТ/с — похоже, XMP/EXPO в BIOS выключен).",
++    "controls.about.keyboard_driving": "W и S — газ и тормоз в машинах, лодках и на мотоциклах. Нужен перезапуск игры.",
++    "controls.keyboard_driving.label": "Езда с клавиатуры",
++    "controls.saved.keyboard_driving": "Езда с клавиатуры -> {0} (сохранено в {1}; нужен перезапуск).",
++    "look.console.about": "Какую консоль видит игра (тип устройства и память): по ней она выбирает свои настройки. Со следующего запуска; --console в командной строке важнее.",
++    "look.console.cli": "Задано --console в командной строке: выбор в меню не используется.",
++    "look.console.label": "Консоль",
++    "look.console.next": "Действует со следующего запуска.",
++    "look.controls.mnk": "Клавиатура и мышь",
++    "look.controls.pad": "Геймпад",
++    "look.default.layer": "По умолчанию: значение, которое выбирает larp (в скобках).",
++    "look.default.layer_name": "По умолчанию (larp)",
++    "look.default.title": "По умолчанию: значение самой игры.",
++    "look.default.title_name": "Как в игре",
++    "look.display.borderless": "Во весь экран",
++    "look.display.windowed": "В окне",
++    "look.fg_backend.larp": "larp (свой темп)",
++    "look.foot.back": "Назад",
++    "look.foot.new": "Новое меню",
++    "look.foot.reset_all": "Сбросить всё",
++    "look.foot.reset_default": "По умолчанию",
++    "look.foot.select": "Выбрать",
++    "look.foot.switch_tab": "Вкладки",
++    "look.heap.about": "Память драйвера под скомпилированные шейдеры. На стандартных 512 МиБ игра может вылетать с потерей устройства; 1024 или 2048 МиБ этого не допускают.",
++    "look.heap.admin": "Изменение просит у Windows права администратора и действует со следующего запуска.",
++    "look.heap.asked": "Запрошено: {0}. Перезапустите игру.",
++    "look.heap.driver_default": "как в драйвере",
++    "look.heap.label": "Куча шейдеров NVIDIA",
++    "look.heap.refused": "Не изменено: права администратора не даны.",
++    "look.heap.unknown": "Не прочитано: драйвер NVIDIA не ответил.",
++    "look.menu_style.about": "Вид этого меню: новый или классическая текстовая панель.",
++    "look.menu_style.classic": "классический",
++    "look.menu_style.label": "Вид меню",
++    "look.menu_style.new": "новый",
++    "look.options": "Варианты",
++    "look.pending_restart": "Часть изменений заработает после перезапуска игры.",
++    "look.preset.performance.applied": "Пресет «Производительность» применён. «Вернуть прежние» отменяет его.",
++    "look.preset.performance.fixed": "Пресет не применён: его настройки заданы переменными окружения.",
++    "look.preset.performance.no_backup": "Нет сохранённых настроек графики, чтобы вернуть.",
++    "look.preset.performance.restore": "Вернуть прежние",
++    "look.preset.performance.restored": "Прежние настройки графики возвращены.",
++    "look.prompts.keys": "Клавиатура",
++    "look.res.needs_upscaler": "Работает только с DLSS или FSR; иначе размер задаёт масштаб рендера.",
++    "look.res.output": "Вывод: {0}. У каждого значения указан размер рендера.",
++    "look.res.unused_upscaler": "Не используется: включён DLSS или FSR, размер задаёт его режим.",
++    "look.reset.no": "Нет",
++    "look.reset.text": "Настройки этой вкладки вернутся к значениям по умолчанию.",
++    "look.reset.title": "Сбросить настройки по умолчанию?",
++    "look.reset.yes": "Да",
++    "look.restart.about": "Закрывает игру и сразу запускает снова, чтобы применить изменения, ждущие перезапуска. Несохранённый прогресс пропадёт.",
++    "look.restart.again": "Нажмите ещё раз для перезапуска (несохранённый прогресс пропадёт).",
++    "look.restart.failed": "Не удалось перезапустить.",
++    "look.restart.label": "Перезапуск игры",
++    "look.restart.value": "Перезапустить",
++    "look.section.blur": "Размытие в движении",
++    "look.section.camera": "Камера",
++    "look.section.compat": "Моды совместимости",
++    "look.section.detail": "Детали",
++    "look.section.generation": "Генерация кадров",
++    "look.section.image": "Картинка",
++    "look.section.indicators": "На экране",
++    "look.section.language": "Язык",
++    "look.section.latency": "Задержка",
++    "look.section.memory": "Память",
++    "look.section.menu": "Меню",
++    "look.section.mouse": "Мышь",
++    "look.section.other": "Другое",
++    "look.section.output": "Вывод",
++    "look.section.pad": "Геймпад",
++    "look.section.untested": "Не проверено: игра их читает, но как они действуют здесь — неизвестно",
++    "look.section.upscaler": "Апскейлер",
++    "look.section.vehicle": "Транспорт",
++    "look.see.about": "Насколько игра видна сквозь фон меню. Текст и элементы остаются непрозрачными.",
++    "look.see.label": "Прозрачность фона меню",
++    "look.start.advisor.about": "Проверки советника при запуске (куча шейдеров, частота памяти) в журнале.",
++    "look.start.advisor.label": "Советы при запуске",
++    "look.start.card_budget.about": "Сколько видеопамяти larp считает доступной, если меньше, чем у системы.",
++    "look.start.card_budget.label": "Предел видеопамяти",
++    "look.start.controls.about": "Какие устройства ввода использует larp: «Авто» (геймпад и клавиатура с мышью работают вместе), только клавиатура и мышь или только геймпад. Со следующего запуска.",
++    "look.start.controls.label": "Режим ввода",
++    "look.start.display_mode.about": "Окно или полный экран без рамки — сразу и при каждом запуске. Alt+Enter тоже переключает.",
++    "look.start.display_mode.label": "Режим окна",
++    "look.start.ds_triggers.about": "Передаёт эффекты и вибрацию курков игры на DualSense.",
++    "look.start.ds_triggers.label": "Адаптивные курки DualSense",
++    "look.start.fg_backend.about": "Кто выводит и выравнивает кадры генерации DLSS: свой темп larp или NVIDIA Streamline (ровнее). Streamline нужны его DLL (sl.interposer.dll и плагины) в папке streamline рядом с larp.exe или в LARP_STREAMLINE_DIR. Со следующего запуска.",
++    "look.start.fg_backend.label": "Темп генерации кадров",
++    "look.start.fixed": "Задано окружением или командной строкой: здесь не меняется.",
++    "look.start.fixed_by": "Задано {0}: выбор в меню не используется.",
++    "look.start.graphics_preset.about": "Применяет обратимый пресет: апскейл «Макс. производительность» и текстуры на два уровня ниже. Разрешение, генерацию кадров, память и прочее не трогает. Enter — применить или вернуть прежние.",
++    "look.start.graphics_preset.label": "Пресет «Производительность»",
++    "look.start.invert_y.about": "Мышь вперёд — взгляд вниз.",
++    "look.start.invert_y.label": "Инверсия мыши по вертикали",
++    "look.start.mfg_unlocker.about": "Включает встроенный разблокировщик многокадровой генерации (2x–6x на RTX 40/50) и загружает внешнюю DLL из mfg\\, если она есть (RTX 30/20, нужны файлы NVIDIA Streamline в папке streamline).",
++    "look.start.mfg_unlocker.label": "MFG Unlocker",
++    "look.start.perf_overlay.about": "Показывает панель производительности с самого запуска; F2 по-прежнему её показывает и прячет.",
++    "look.start.perf_overlay.label": "Панель производительности (F2)",
++    "look.start.prompts.about": "Какие кнопки показывает игра: по подключённому геймпаду (авто), Xbox, PlayStation или клавиши клавиатуры.",
++    "look.start.prompts.label": "Значки кнопок",
++    "look.start.sensitivity.about": "Насколько поворачивается камера от движения мыши (1 — по умолчанию).",
++    "look.start.sensitivity.label": "Чувствительность мыши",
++    "look.start.stream_budget.about": "Память, в которую игра подгружает текстуры и геометрию, вместо консольной: уменьшите для карты с меньшей памятью.",
++    "look.start.stream_budget.label": "Бюджет подгрузки",
++    "look.start.stretch.about": "Растягивает картинку на всё окно вместо полос по краям.",
++    "look.start.stretch.label": "Растянуть на окно",
++    "look.start.vehicle_auto_center.about": "Камера возвращается за спину транспорта после того, как её повернули мышью.",
++    "look.start.vehicle_auto_center.label": "Камера в машине возвращается за спину",
++    "look.start.wheel_invert.about": "Колёсико крутится в другую сторону.",
++    "look.start.wheel_invert.label": "Инверсия колёсика",
++    "look.tab.controls": "Управление",
++    "look.tab.display": "Экран",
++    "look.tab.frames": "Кадры",
++    "look.tab.hud": "Интерфейс",
++    "look.tab.memory": "Память",
++    "look.tab.quality": "Качество",
++    "look.tab.shadows": "Тени",
++    "look.tab.textures": "Текстуры",
++    "look.tab.upscaling": "Апскейл",
++    "look.tab.water": "Вода и объём",
++    "look.text.about": "Размер текста и подсказок этого меню.",
++    "look.text.label": "Размер текста",
++    "look.text.large": "Крупный",
++    "look.text.medium": "Средний",
++    "look.text.small": "Мелкий",
++    "look.text.xlarge": "Очень крупный",
++    "look.title": "Настройки",
++    "menu.choice.1_level_down": "на 1 уровень ниже",
++    "menu.choice.2_levels_down": "на 2 уровня ниже",
++    "menu.choice.auto": "авто",
++    "menu.choice.balanced": "баланс",
++    "menu.choice.boost": "вкл + boost",
++    "menu.choice.full": "полная",
++    "menu.choice.high": "высокое",
++    "menu.choice.low": "низкое",
++    "menu.choice.medium": "среднее",
++    "menu.choice.native": "родное (DLAA)",
++    "menu.choice.off": "выкл",
++    "menu.choice.on": "вкл",
++    "menu.choice.performance": "производительность",
++    "menu.choice.quality": "качество",
++    "menu.choice.ultra": "ультра",
++    "menu.choice.ultra_performance": "макс. производительность",
++    "menu.choice.ultra_quality": "ультра качество",
++    "menu.default.dlss_or_fsr": "DLSS, если есть у карты, иначе FSR",
++    "menu.effect.env": "Задано {0}={1} в окружении; значение из файла не используется.",
++    "menu.effect.now": "Действует сразу.",
++    "menu.effect.reset": "Действует сразу: игра пересоздаёт ресурсы рендера.",
++    "menu.effect.start": "Со следующего запуска ({0}).",
++    "menu.hints.browse": "Вверх/Вниз — выбор   Влево/Вправо — вкладка   A/Enter — изменить   B/Esc — закрыть   F10 — скрыть",
++    "menu.hints.edit": "Влево/Вправо — выбор   A/Enter — задать   B/Esc — отмена",
++    "menu.note.fixed_by_env": "Задано {0} в окружении: здесь не меняется.",
++    "menu.page.picture": "Картинка",
++    "menu.page.untested": "Не проверено",
++    "menu.page_about.picture": "Найдено в коде игры.",
++    "menu.page_about.untested": "Игра их читает; как они действуют здесь — неизвестно.",
++    "menu.status.no_hooks": "Для этой сборки игры нет перехватов: её настройки не меняются.",
++    "menu.status.this_run": "Сейчас: {0}.",
++    "menu.title": "Настройки",
++    "menu.value.default": "по умолчанию",
++    "menu.value.title": "как в игре",
++    "menu.when.env": "окружение",
++    "menu.when.now": "сразу",
++    "menu.when.reset": "сразу, с пересозданием",
++    "menu.when.save_restart": "после «Сохранить и перезапустить»",
++    "menu.when.start": "со следующего запуска",
++    "overlay.compiling_pipelines": "Сборка конвейеров",
++    "overlay.loading_pipelines": "Загрузка готовых конвейеров",
++    "perf.01pct_low": "0,1% мин.",
++    "perf.1pct_low": "1% мин.",
++    "perf.compiling": "сборка",
++    "perf.compiling_detail": "{0} сейчас, {1} в очереди",
++    "perf.heaps_free": "свободно в кучах",
++    "perf.longest": "самый долгий",
++    "perf.pipelines": "конвейеры",
++    "perf.shared": "общая",
++    "perf.smaller_pools": "остальные",
++    "perf.unnamed_vram": "без пула",
++    "pool.alias_pool": "общий пул",
++    "pool.bind": "привязки, таблицы",
++    "pool.copies": "копии памяти игры",
++    "pool.diagnostics": "диагностика",
++    "pool.fed_heap": "графическая куча",
++    "pool.frame_gen": "генерация кадров",
++    "pool.geometry": "геометрия",
++    "pool.ray_tracing": "трассировка лучей",
++    "pool.read_back": "чтение назад",
++    "pool.sharpen": "резкость",
++    "pool.streamed": "подгружаемые текстуры",
++    "pool.textures": "текстуры",
++    "pool.upload": "загрузка",
++    "setting.alpha_transmission.about": "Качество света сквозь тонкие поверхности (листья, ткань).",
++    "setting.alpha_transmission.label": "Свет сквозь тонкое",
++    "setting.async_compute_enabled.about": "Разрешает игре асинхронную очередь вычислений.",
++    "setting.async_compute_enabled.label": "Асинхронные вычисления",
++    "setting.bvh_quality.about": "Качество структур трассировки лучей.",
++    "setting.bvh_quality.label": "Качество BVH (трассировка)",
++    "setting.damage_models_enabled.about": "Модели повреждений машин и объектов.",
++    "setting.damage_models_enabled.label": "Модели повреждений",
++    "setting.decal_quality.about": "Качество декалей.",
++    "setting.decal_quality.label": "Декали",
++    "setting.decoration_resolution_shift.about": "Разрешение текстур декора, сдвигом вниз в степенях двойки.",
++    "setting.decoration_resolution_shift.label": "Сдвиг текстур декора",
++    "setting.deepsurface_quality.about": "Качество деформируемых поверхностей (снег, грязь, песок).",
++    "setting.deepsurface_quality.label": "Глубокие поверхности",
++    "setting.desired_fps.about": "Частота кадров, которую игра хранит рядом с ограничением; кто её читает, не найдено.",
++    "setting.desired_fps.label": "Желаемые кадры",
++    "setting.directional_screen_space_shadow_quality.about": "Качество экранных теней от солнца.",
++    "setting.directional_screen_space_shadow_quality.label": "Экранные тени от солнца",
++    "setting.directional_shadow_quality.about": "Качество теней от солнца.",
++    "setting.directional_shadow_quality.label": "Тени от солнца",
++    "setting.exposure.about": "Сдвиг яркости готовой картинки в EV (от -2 до +2). Действует сразу, без перезапуска.",
++    "setting.exposure.label": "Экспозиция (EV)",
++    "setting.first_person.about": "Вид глазами персонажа, пешком и за рулём. F7 тоже переключает. Только сборка игры 1.0.2.1.",
++    "setting.first_person.label": "Вид от первого лица",
++    "setting.frame_generation.about": "Сколько кадров достраивается между кадрами игры: от одного до пяти (2x–6x; FSR и DittoSR — один). Нужен апскейл DLSS, FSR или DittoSR.",
++    "setting.frame_generation.label": "Генерация кадров",
++    "setting.frame_generator.about": "Чем достраивать кадры: генерация NVIDIA DLSS, AMD FSR, MVFG, своя larp (любая карта, до 6x) или DittoSR (frame_gen=1 в его ini). Любой работает с любым апскейлером.",
++    "setting.frame_generator.label": "Чем генерировать кадры",
++    "setting.frame_rate.about": "Сколько кадров в секунду держит игра: интервал кадра и наименьший шаг её часов.",
++    "setting.frame_rate.label": "Ограничение кадров",
++    "setting.fur_display_quality.about": "Качество меха.",
++    "setting.fur_display_quality.label": "Мех",
++    "setting.gamma.about": "Гамма картинки: 2.4 при стандартных 15 (гамма × 0.0533 + 1.6).",
++    "setting.gamma.label": "Гамма",
++    "setting.global_illumination_quality.about": "Качество глобального освещения.",
++    "setting.global_illumination_quality.label": "Глобальное освещение",
++    "setting.graphics_quality_preset.about": "Номер пресета графики игры; кто его читает, не найдено.",
++    "setting.graphics_quality_preset.label": "Пресет графики",
++    "setting.grass_lod.about": "Дальность детализации травы.",
++    "setting.grass_lod.label": "Дальность травы",
++    "setting.hair_gpu_memory_budget.about": "Бюджет видеопамяти на волосы.",
++    "setting.hair_gpu_memory_budget.label": "Память на волосы",
++    "setting.hair_simulation_quality.about": "Качество симуляции волос.",
++    "setting.hair_simulation_quality.label": "Симуляция волос",
++    "setting.hud_placement.about": "Положение радара на ультрашироком экране (экспериментально).",
++    "setting.hud_placement.label": "Положение радара",
++    "setting.hud_scale.about": "Размер радара, привязан к левому нижнему углу (экспериментально).",
++    "setting.hud_scale.label": "Размер радара",
++    "setting.imposter_quality.about": "Качество плоских замен дальних объектов.",
++    "setting.imposter_quality.label": "Дальние замены",
++    "setting.language.about": "Язык меню, панели производительности и советника. Действует сразу.",
++    "setting.language.label": "Язык",
++    "setting.lens_flares_screen_res_div_exponent.about": "Разрешение бликов объектива, делением экрана в степенях двойки.",
++    "setting.lens_flares_screen_res_div_exponent.label": "Разрешение бликов",
++    "setting.lighting_quality.about": "Качество освещения.",
++    "setting.lighting_quality.label": "Освещение",
++    "setting.local_shadow_quality.about": "Качество теней от ламп и фонарей.",
++    "setting.local_shadow_quality.label": "Тени от ламп",
++    "setting.lod_scale.about": "Дальность детализации объектов.",
++    "setting.lod_scale.label": "Дальность детализации",
++    "setting.manual_mip_bias.about": "Сдвиг уровня текстур вручную (меньше 0 — резче, больше 0 — мягче).",
++    "setting.manual_mip_bias.label": "Сдвиг уровня текстур",
++    "setting.map_msaa.about": "Сглаживание карты.",
++    "setting.map_msaa.label": "Сглаживание карты",
++    "setting.max_tex_upgrades_per_frame.about": "Сколько текстур подгрузчик улучшает за кадр, не больше.",
++    "setting.max_tex_upgrades_per_frame.label": "Улучшений текстур за кадр",
++    "setting.mirror_quality.about": "Качество отражений в зеркалах.",
++    "setting.mirror_quality.label": "Зеркала",
++    "setting.motion_blur.about": "Размытие в движении самой игры.",
++    "setting.motion_blur.label": "Размытие в движении",
++    "setting.motion_blur_limit.about": "Наибольшая длина размытия (в игре по умолчанию 16).",
++    "setting.motion_blur_limit.label": "Предел размытия",
++    "setting.motion_blur_scale.about": "Сила размытия, множитель его длины (в игре по умолчанию 1).",
++    "setting.motion_blur_scale.label": "Сила размытия",
++    "setting.nvapi_cvv.about": "Видимая процессору видеопамять NVAPI для карт NVIDIA с Resizable BAR, когда в D3D12 нет GPU_UPLOAD (например RTX 20 или Windows 10 / до 24H2 на RTX 30/40/50). По умолчанию выкл; со следующего запуска.",
++    "setting.nvapi_cvv.label": "NVAPI CPU-Visible VRAM",
++    "setting.particle_quality.about": "Качество частиц.",
++    "setting.particle_quality.label": "Частицы",
++    "setting.ped_max_texture_quality.about": "Наивысшее качество текстур людей.",
++    "setting.ped_max_texture_quality.label": "Текстуры людей",
++    "setting.ped_prop_max_texture_quality.about": "Наивысшее качество текстур вещей на людях.",
++    "setting.ped_prop_max_texture_quality.label": "Текстуры вещей людей",
++    "setting.pom_quality.about": "Качество рельефа поверхностей (POM).",
++    "setting.pom_quality.label": "Рельеф поверхностей",
++    "setting.reflection_quality.about": "Качество отражений.",
++    "setting.reflection_quality.label": "Отражения",
++    "setting.reflex.about": "Драйвер начинает кадр игры как можно позже, поэтому нажатия видны раньше. Boost ещё держит карту на высшей частоте. Карты NVIDIA.",
++    "setting.reflex.label": "NVIDIA Reflex",
++    "setting.resolution.about": "Размер вывода игры: её окно, буферы и всё, что от него зависит (размер рендера — его часть).",
++    "setting.resolution.label": "Разрешение",
++    "setting.rt_directional_shadows.about": "Тени от солнца трассировкой лучей.",
++    "setting.rt_directional_shadows.label": "RT-тени от солнца",
++    "setting.rt_dynamic_shadows.about": "Тени движущихся объектов трассировкой лучей.",
++    "setting.rt_dynamic_shadows.label": "RT-тени движущегося",
++    "setting.rt_local_shadows.about": "Тени от ламп трассировкой лучей.",
++    "setting.rt_local_shadows.label": "RT-тени от ламп",
++    "setting.rt_lod_light_shadows.about": "Тени от дальних огней трассировкой лучей.",
++    "setting.rt_lod_light_shadows.label": "RT-тени дальних огней",
++    "setting.scaling_mode.about": "Размер рендера самой игры как доля вывода; потом картинка растягивается до вывода. Меньше — быстрее и мягче. Когда включён DLSS или FSR, размер задаёт режим апскейлера.",
++    "setting.scaling_mode.label": "Масштаб рендера (игры)",
++    "setting.shadow_alpha_shadow_quality.about": "Качество теней от прозрачных поверхностей.",
++    "setting.shadow_alpha_shadow_quality.label": "Тени прозрачного",
++    "setting.shadow_alpha_tinted_shadows.about": "Цветные тени от прозрачных поверхностей.",
++    "setting.shadow_alpha_tinted_shadows.label": "Цветные тени",
++    "setting.shadow_grass_shadows.about": "Качество теней травы.",
++    "setting.shadow_grass_shadows.label": "Тени травы",
++    "setting.shadow_long_shadows.about": "Длинные тени.",
++    "setting.shadow_long_shadows.label": "Длинные тени",
++    "setting.shadow_particle_shadows.about": "Тени от частиц.",
++    "setting.shadow_particle_shadows.label": "Тени частиц",
++    "setting.shadow_soft_shadows.about": "Мягкие тени.",
++    "setting.shadow_soft_shadows.label": "Мягкие тени",
++    "setting.sharpen_intensity.about": "Вторая сила резкости; кто её читает, не найдено.",
++    "setting.sharpen_intensity.label": "Сила резкости (доп.)",
++    "setting.small_cull_threshold.about": "Размер, меньше которого мелкие объекты не рисуются.",
++    "setting.small_cull_threshold.label": "Отсечение мелкого",
++    "setting.ssro_sample_count.about": "Сэмплы экранных отражений и затенения.",
++    "setting.ssro_sample_count.label": "Экранные сэмплы",
++    "setting.start_reason.no_update_hook": "нет перехвата обновления менеджера настроек",
++    "setting.start_reason.no_upscaler_or_reset": "нет ни DLSS, ни FSR, или нет перехвата сброса кадра игры",
++    "setting.start_reason.resolution": "игра создаёт окно и буферы этого размера один раз, при запуске",
++    "setting.subsurface_scatter_quality.about": "Качество подповерхностного рассеивания (кожа и похожее).",
++    "setting.subsurface_scatter_quality.label": "Подповерхностное рассеивание",
++    "setting.sync_interval.about": "Сколько обновлений экрана на кадр; задаёт частоту кадров, только когда ограничение кадров 0.",
++    "setting.sync_interval.label": "Интервал синхронизации",
++    "setting.taa.about": "Временное сглаживание игры: 0 выключает, больше 0 включает (в игре по умолчанию 1).",
++    "setting.taa.label": "Временное сглаживание (TAA)",
++    "setting.tessellation.about": "Уровень тесселяции.",
++    "setting.tessellation.label": "Тесселяция",
++    "setting.tex_lod_scale_all.about": "Дальность детализации текстур, все текстуры.",
++    "setting.tex_lod_scale_all.label": "Дальность текстур, все",
++    "setting.tex_lod_scale_buildings.about": "Дальность детализации текстур, здания.",
++    "setting.tex_lod_scale_buildings.label": "Дальность текстур, здания",
++    "setting.tex_lod_scale_global.about": "Дальность детализации текстур, все текстуры.",
++    "setting.tex_lod_scale_global.label": "Дальность текстур, все",
++    "setting.tex_lod_scale_hd.about": "Дальность детализации текстур, детальные модели.",
++    "setting.tex_lod_scale_hd.label": "Дальность текстур, HD",
++    "setting.tex_lod_scale_lod.about": "Дальность детализации текстур, дальние модели.",
++    "setting.tex_lod_scale_lod.label": "Дальность текстур, дальние",
++    "setting.tex_lod_scale_mat_high.about": "Дальность детализации текстур, детальные материалы.",
++    "setting.tex_lod_scale_mat_high.label": "Дальность текстур, мат. выс.",
++    "setting.tex_lod_scale_mat_low.about": "Дальность детализации текстур, простые материалы.",
++    "setting.tex_lod_scale_mat_low.label": "Дальность текстур, мат. низ.",
++    "setting.tex_lod_scale_mat_med.about": "Дальность детализации текстур, средние материалы.",
++    "setting.tex_lod_scale_mat_med.label": "Дальность текстур, мат. ср.",
++    "setting.tex_lod_scale_objects.about": "Дальность детализации текстур, объекты.",
++    "setting.tex_lod_scale_objects.label": "Дальность текстур, объекты",
++    "setting.tex_lod_scale_orphan_hd.about": "Дальность детализации текстур, детальные модели без родителя.",
++    "setting.tex_lod_scale_orphan_hd.label": "Дальность текстур, одиночные HD",
++    "setting.tex_lod_scale_slod1.about": "Дальность детализации текстур, дальние модели, уровень 1.",
++    "setting.tex_lod_scale_slod1.label": "Дальность текстур, даль 1",
++    "setting.tex_lod_scale_slod2.about": "Дальность детализации текстур, дальние модели, уровень 2.",
++    "setting.tex_lod_scale_slod2.label": "Дальность текстур, даль 2",
++    "setting.tex_lod_scale_slod3.about": "Дальность детализации текстур, дальние модели, уровень 3.",
++    "setting.tex_lod_scale_slod3.label": "Дальность текстур, даль 3",
++    "setting.tex_lod_scale_slod4.about": "Дальность детализации текстур, дальние модели, уровень 4.",
++    "setting.tex_lod_scale_slod4.label": "Дальность текстур, даль 4",
++    "setting.texture_detail.about": "Подгружаемые текстуры на один-два уровня грубее, чем просит игра, на любом расстоянии: каждый уровень вниз снимает около трёх четвертей памяти ближних текстур. Для карты, у которой кончается видеопамять (строка VRAM в панели, F2).",
++    "setting.texture_detail.label": "Детализация текстур",
++    "setting.texture_quality.about": "Качество текстур; кто его читает, не найдено.",
++    "setting.texture_quality.label": "Качество текстур",
++    "setting.texture_streaming_quality.about": "Качество подгрузки текстур.",
++    "setting.texture_streaming_quality.label": "Подгрузка текстур",
++    "setting.timecycle_quality.about": "Качество эффектов времени суток.",
++    "setting.timecycle_quality.label": "Время суток",
++    "setting.transfer_queues_enabled.about": "Разрешает игре очереди копирования.",
++    "setting.transfer_queues_enabled.label": "Очереди копирования",
++    "setting.tree_quality.about": "Качество деревьев.",
++    "setting.tree_quality.label": "Деревья",
++    "setting.tree_tessellation_enabled.about": "Тесселяция деревьев.",
++    "setting.tree_tessellation_enabled.label": "Тесселяция деревьев",
++    "setting.upscaler.about": "Чем увеличивать картинку: NVIDIA DLSS, AMD FSR (FSR 4 на картах AMD, где он есть, иначе FSR 3.1) или DittoSR (папка dittosr рядом с larp.exe или LARP_DITTOSR_PATH) вместо апскейлера самой игры, который рисует в двух третях размера (выкл).",
++    "setting.upscaler.label": "Апскейлер",
++    "setting.upscaler_mode.about": "Размер рендера при DLSS, FSR или DittoSR, каждая сторона как доля вывода: родное 1 (только сглаживание), ультра качество 0.77, качество 0.667, баланс 0.58, производительность 0.5, макс. производительность 0.333.",
++    "setting.upscaler_mode.label": "Режим апскейлера",
++    "setting.upscaler_sharpening.about": "Резкость увеличенной картинки: своя у FSR, NVIDIA Image Scaling у DLSS, нет — с апскейлером игры. DittoSR берёт резкость из своего dittosr.ini.",
++    "setting.upscaler_sharpening.label": "Резкость апскейлера",
++    "setting.vehicle_hd_count.about": "Сколько машин сразу в высокой детализации.",
++    "setting.vehicle_hd_count.label": "Детальных машин",
++    "setting.vehicle_lod_bias.about": "Сдвиг детализации машин.",
++    "setting.vehicle_lod_bias.label": "Детализация машин",
++    "setting.vehicle_max_texture_quality.about": "Наивысшее качество текстур машин.",
++    "setting.vehicle_max_texture_quality.label": "Текстуры машин",
++    "setting.volumetrics_lighting_quality.about": "Качество освещения объёмных эффектов.",
++    "setting.volumetrics_lighting_quality.label": "Объёмное освещение",
++    "setting.volumetrics_raymarch_resolution_unclamped.about": "Объёмные эффекты в полном разрешении.",
++    "setting.volumetrics_raymarch_resolution_unclamped.label": "Объёмные эффекты, полное разр.",
++    "setting.vrs_enabled.about": "Переменная частота шейдинга.",
++    "setting.vrs_enabled.label": "VRS",
++    "setting.water_lighting_quality.about": "Качество освещения воды.",
++    "setting.water_lighting_quality.label": "Освещение воды",
++    "setting.water_quality.about": "Качество воды.",
++    "setting.water_quality.label": "Вода",
++    "setting.water_reflection_res_x.about": "Ширина отражения в воде.",
++    "setting.water_reflection_res_x.label": "Ширина отражения воды",
++    "setting.water_reflection_res_y.about": "Высота отражения в воде.",
++    "setting.water_reflection_res_y.label": "Высота отражения воды",
++    "setting.water_reflection_ssr.about": "Экранные отражения на воде.",
++    "setting.water_reflection_ssr.label": "Экранные отражения воды",
++    "setting.water_simulation_quality.about": "Качество симуляции воды.",
++    "setting.water_simulation_quality.label": "Симуляция воды",
++    "setting.water_surface_wave_sim_quality.about": "Качество симуляции волн.",
++    "setting.water_surface_wave_sim_quality.label": "Волны",
++    "setting.water_tessellation_quality.about": "Тесселяция воды.",
++    "setting.water_tessellation_quality.label": "Тесселяция воды",
++    "setting.weapon_max_texture_quality.about": "Наивысшее качество текстур оружия.",
++    "setting.weapon_max_texture_quality.label": "Текстуры оружия",
++    "setting.world_height_shadow_quality.about": "Качество теней от карты высот мира.",
++    "setting.world_height_shadow_quality.label": "Тени рельефа",
++    "status.ditto_answers": "DittoSR отвечает.",
++    "status.ditto_version_answers": "{0} отвечает.",
++    "status.dlss_answers": "DLSS отвечает.",
++    "status.exposure_active": "Сейчас: {0} EV ({1}x яркости).",
++    "status.fg_ditto_active": "DittoSR достраивает {0} на кадр ({1}x).",
++    "status.fg_dlss_active": "DLSS достраивает {0} на кадр ({1}x).",
++    "status.fg_fsr_active": "FSR достраивает {0} на кадр ({1}x), через {2}.",
++    "status.fg_most": "Наибольшее — {0}x.",
++    "status.fg_mvfg_active": "MVFG достраивает {0} на кадр ({1}x).",
++    "status.fg_needs_upscaler": "Нужен апскейлер larp (DLSS, FSR или DittoSR).",
++    "status.fg_next_present": "{0}: со следующего кадра игры.",
++    "status.fsr_answers": "FSR отвечает.",
++    "status.fsr_version_answers": "FSR {0} отвечает.",
++    "status.not_readied": "не готов",
++    "status.not_there": "Нет: {0}.",
++    "status.reflex_next_frame": "Передаётся драйверу со следующего кадра.",
++    "status.reflex_refused": "Драйвер отказал в этом режиме.",
++    "status.sharpen_fsr": "Своя резкость FSR (RCAS).",
++    "status.sharpen_mode_hdr": "линейный HDR",
++    "status.sharpen_nis": "NVIDIA Image Scaling поверх DLSS.",
++    "status.sharpen_nis_failed": "NVIDIA Image Scaling не удалось: {0}.",
++    "status.sharpen_nis_mode": "NVIDIA Image Scaling поверх DLSS ({0}).",
++    "status.sharpen_off": "Выкл.",
++    "status.sharpen_title_unsupported": "Апскейлер самой игры не повышает резкость.",
++    "status.taken_next_start": "Со следующего запуска.",
++    "status.texture_drop_inactive": "не действует: на этой сборке игра выбирает уровень сама",
++    "status.upscaler_missing": "{0} нет: {1}.",
++    "status.waits_frame_reset": "Ждёт сброса кадра игры.",
++    "vi.close": "Закрыть",
++    "vi.save_restart": "Сохранить и перезапустить",
++    "vi.tab.advanced": "Для опытных",
++    "vi.tab.controls": "Управление",
++    "vi.tab.display": "Экран",
++    "vi.tab.picture": "Картинка",
++    "vi.tab.system": "Система",
++    "vi.title": "Настройки"
++  }
++}

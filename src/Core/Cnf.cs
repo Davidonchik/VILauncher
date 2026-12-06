@@ -37,19 +37,22 @@ namespace VILauncher.Core
         public static string Bin => Path.Combine(Home, "bin");
         public static string Exe => Path.Combine(Bin, "larp.exe");
         public static string DataDir => Path.Combine(Home, "data");
-        /// <summary>The shader and pipeline cache: CNF-Larp's (the folder its own series-*.cmd and
-        /// Americas Launcher use) where that one has pipelines made, so what was compiled there is
-        /// not compiled again here (and the other way); else our own. larp keeps each driver's and
-        /// build's blobs in a folder of their own, so two larp builds can share it.</summary>
-        public static string CacheDir => SharedCache ?? Path.Combine(Home, "cache");
+        /// <summary>The cache: the shaders' translations, DirectStorage's and the images; our own.</summary>
+        public static string CacheDir => Path.Combine(Home, "cache");
 
-        /// <summary>%LOCALAPPDATA%\CNF-Larp\cache when it has a pipeline list; else null.</summary>
-        public static string SharedCache
+        /// <summary>The compiled pipelines: CNF-Larp's (the folder its own series-*.cmd and Americas
+        /// Launcher use) where it has a list of them, so what was compiled there is not compiled
+        /// again here (and the other way); else our cache's. Only these are shared: a larp of
+        /// another version empties a DirectStorage cache it did not make.</summary>
+        public static string PipelineDir => SharedPipelines ?? Path.Combine(CacheDir, "pipelines");
+
+        /// <summary>%LOCALAPPDATA%\CNF-Larp\cache\pipelines when it has a pipeline list; else null.</summary>
+        public static string SharedPipelines
         {
             get
             {
-                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CNF-Larp", "cache");
-                return File.Exists(Path.Combine(dir, "pipelines", "created-pipelines.bin")) ? dir : null;
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CNF-Larp", "cache", "pipelines");
+                return File.Exists(Path.Combine(dir, "created-pipelines.bin")) ? dir : null;
             }
         }
         public static string LogDir => Path.Combine(Home, "logs");
@@ -301,6 +304,183 @@ namespace VILauncher.Core
             foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
         }
 
+        // ------------------------------------------------------------------ pipelines made elsewhere
+
+        /// <summary>One folder of compiled pipelines for both larps: an older one (Americas
+        /// Launcher's) keeps them in pipelines\blobs, this one in
+        /// pipelines\blobs-windows-v1-&lt;adapter&gt;-&lt;driver&gt;-plain (made by its first run here), with
+        /// the same names and format. That folder's own files go into blobs (one copy of each: a
+        /// duplicate is deleted) and the folder becomes a junction to blobs, so each larp reads
+        /// what the other made and nothing is kept twice. A blob of another driver the host refuses
+        /// and larp makes that pipeline anew. The count of blobs this larp now sees from the other.</summary>
+        public static int AdoptLegacyBlobs() => AdoptLegacyBlobs(PipelineDir);
+
+        public static int AdoptLegacyBlobs(string pipelines)
+        {
+            var got = 0;
+            try
+            {
+                var legacy = Path.Combine(pipelines, "blobs");
+                if (!Directory.Exists(legacy) || IsJunction(legacy)) return 0;
+                var targets = Directory.GetDirectories(pipelines, "blobs-windows-v1-*-plain").Where(t => !IsJunction(t)).ToList();
+                if (targets.Count == 0) return 0;
+                // Junctions made here at all? Else nothing is moved: this larp keeps its own folder.
+                var probe = Path.Combine(pipelines, "vi-launcher-junction-probe");
+                if (Directory.Exists(probe)) Directory.Delete(probe);
+                Junction(probe, legacy);
+                var can = IsJunction(probe);
+                if (Directory.Exists(probe)) Directory.Delete(probe);
+                if (!can) return 0;
+                foreach (var target in targets)
+                {
+                    foreach (var sub in Directory.GetDirectories(target))
+                    {
+                        var to = Path.Combine(legacy, Path.GetFileName(sub));
+                        Directory.CreateDirectory(to);
+                        foreach (var file in Directory.GetFiles(sub))
+                        {
+                            var dest = Path.Combine(to, Path.GetFileName(file));
+                            if (Path.GetFileName(file).Contains(".") || File.Exists(dest)) File.Delete(file);
+                            else File.Move(file, dest);   // the same volume: no copy
+                        }
+                    }
+                    var before = Directory.EnumerateFiles(legacy, "*", SearchOption.AllDirectories).Count();
+                    Directory.Delete(target, true);
+                    Junction(target, legacy);
+                    if (!IsJunction(target)) Directory.CreateDirectory(target);
+                    else got += before;
+                }
+            }
+            catch { }
+            return got;
+        }
+
+        static void Junction(string link, string to)
+        {
+            using (var mk = Process.Start(new ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + to + "\"") { UseShellExecute = false, CreateNoWindow = true }))
+                mk.WaitForExit(15000);
+        }
+
+        static bool IsJunction(string dir) =>
+            Directory.Exists(dir) && (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0;
+
+        // ------------------------------------------------------------------ our menu on it
+
+        const string SourceUrl = "https://github.com/gamingwithhomie/larp.git";
+        static string SourceDir => Path.Combine(Updater.DataDir, "cnf-source");
+        static string BuildDir => Path.Combine(Updater.DataDir, "cnf-build");
+        static string TargetDir => Path.Combine(Updater.DataDir, "cnf-target");
+        static string MenuFile => Path.Combine(Home, "vi-launcher-menu.txt");
+        /// <summary>larp.exe as the release brought it: run when ours could not be built.</summary>
+        static string StockExe => Path.Combine(Bin, "larp-release.exe");
+
+        /// <summary>Whether the larp.exe at <paramref name="exe"/> is one we built: it carries our
+        /// menu's words ("vi.save_restart", in its locales); the release's does not.</summary>
+        static bool HasOurMenuInside(string exe)
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(exe);
+                var word = Encoding.ASCII.GetBytes("vi.save_restart");
+                for (int i = 0, last = bytes.Length - word.Length; i <= last; i++)
+                {
+                    if (bytes[i] != word[0]) continue;
+                    int j = 1;
+                    while (j < word.Length && bytes[i + j] == word[j]) j++;
+                    if (j == word.Length) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>The release's larp.exe has our F1 menu, built here for that release from the
+        /// patch this launcher carries (a new patch is built again).</summary>
+        public static bool HasMenu(string tag)
+        {
+            try { return File.Exists(Exe) && File.Exists(MenuFile) && File.ReadAllText(MenuFile).Trim() == MenuMark(tag); }
+            catch { return false; }
+        }
+
+        /// <summary>"tag patch-hash": what vi-launcher-menu.txt says of the build.</summary>
+        static string MenuMark(string tag)
+        {
+            using (var h = SHA256.Create())
+                return tag + " " + string.Concat(h.ComputeHash(Encoding.UTF8.GetBytes(Updater.Resource("larp-vi-ui.patch"))).Take(8).Select(b => b.ToString("x2")));
+        }
+
+        /// <summary>larp at <paramref name="tag"/> from its source with our F1 menu
+        /// (patches\larp\vi-ui.patch), its larp.exe put in place of the release's. Lines to
+        /// <paramref name="say"/> as Updater.BuildOurs says them. True when it is in place.</summary>
+        public static async Task<bool> BuildMenu(string tag, Action<string> say, CancellationToken stop)
+        {
+            var git = Tools.Git();
+            var cargo = Tools.Cargo();
+            if (git == null || cargo == null) { say("ERR tools"); return false; }
+            try
+            {
+                if (!File.Exists(Path.Combine(SourceDir, ".git", "HEAD")))
+                {
+                    say("STEP cnfclone");
+                    Updater.TryDelete(SourceDir);
+                    Directory.CreateDirectory(Updater.DataDir);
+                    if (await Updater.Run(git, new[] { "clone", "--filter=blob:none", "--no-checkout", SourceUrl, SourceDir }, Updater.DataDir, null, say, stop) != 0) { say("ERR cnfclone"); return false; }
+                }
+                say("STEP cnffetch");
+                if (await Updater.Run(git, new[] { "-C", SourceDir, "fetch", "--tags", "--force", SourceUrl }, SourceDir, null, say, stop) != 0) { say("ERR cnfclone"); return false; }
+
+                say("STEP checkout");
+                if (!File.Exists(Path.Combine(BuildDir, ".git")))
+                {
+                    Updater.TryDelete(BuildDir);
+                    await Updater.Run(git, new[] { "-C", SourceDir, "worktree", "prune" }, SourceDir, null, say, stop);
+                    if (await Updater.Run(git, new[] { "-C", SourceDir, "worktree", "add", "--detach", "--force", BuildDir, tag }, SourceDir, null, say, stop) != 0) { say("ERR checkout"); return false; }
+                }
+                else
+                {
+                    await Updater.Run(git, new[] { "-C", BuildDir, "reset", "--hard", "--quiet" }, BuildDir, null, say, stop);
+                    await Updater.Run(git, new[] { "-C", BuildDir, "clean", "-fdq" }, BuildDir, null, say, stop);
+                    if (await Updater.Run(git, new[] { "-C", BuildDir, "checkout", "--detach", "--force", tag }, BuildDir, null, say, stop) != 0) { say("ERR checkout"); return false; }
+                }
+
+                say("STEP cnfpatch");
+                var text = Updater.Resource("larp-vi-ui.patch");
+                var patchBase = Updater.Resource("larp-vi-ui-base.txt").Trim();
+                var patch = Path.Combine(Path.GetTempPath(), "larp-vi-ui.patch");
+                File.WriteAllText(patch, text, new UTF8Encoding(false));
+                // A partial clone: the base release's files are fetched for the three-way apply.
+                foreach (var file in Regex.Matches(text, @"^diff --git a/(\S+) b/", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value).Distinct())
+                    await Updater.Run(git, new[] { "-C", BuildDir, "cat-file", "-e", patchBase + ":" + file }, BuildDir, null, _ => { }, stop);
+                if (await Updater.Run(git, new[] { "-C", BuildDir, "apply", "--3way", "--whitespace=nowarn", patch }, BuildDir, null, say, stop) != 0) { say("ERR patch"); return false; }
+                await Updater.Run(git, new[] { "-C", BuildDir, "reset", "--quiet" }, BuildDir, null, say, stop);
+
+                say("STEP build");
+                var rustup = Proc.Which("rustup.exe", @"%USERPROFILE%\.cargo\bin\rustup.exe");
+                if (rustup != null) await Updater.Run(rustup, new[] { "toolchain", "install" }, BuildDir, null, say, stop);
+                var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir };
+                // The parts out of how many, and the last step, as Darner's build says them.
+                var told = await Updater.Progress(cargo, "larp", BuildDir, env, say, stop);
+                if (await Updater.Run(cargo, new[] { "build", "--release", "--locked", "-p", "larp", "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
+                {
+                    say("ERR build");
+                    return false;
+                }
+                var built = Path.Combine(TargetDir, "release", "larp.exe");
+                if (!File.Exists(built)) { say("ERR build"); return false; }
+                // The release's own kept once, beside it; ours in its place.
+                // Told by the exe itself, not by MenuFile: with that file gone, ours would be kept
+                // as the release's and the release's own lost.
+                if (!HasOurMenuInside(Exe)) File.Copy(Exe, StockExe, true);
+                File.Copy(built, Exe + ".new", true);
+                File.Delete(Exe);
+                File.Move(Exe + ".new", Exe);
+                File.WriteAllText(MenuFile, MenuMark(tag) + "\r\n");
+                return true;
+            }
+            catch (OperationCanceledException) { return false; }
+            catch (Exception e) { say("LOG " + e.Message); say("ERR build"); return false; }
+        }
+
         // ------------------------------------------------------------------ starting it
 
         /// <summary>What bin\launch.ps1 does, without PowerShell: larp.exe run "game" --execute, with
@@ -309,6 +489,7 @@ namespace VILauncher.Core
         public static ProcessStartInfo StartInfo(string gameExe, Dictionary<string, string> values)
         {
             string V(string key, string fallback) => values.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v.Trim() : fallback;
+            EnsureControls();
             var args = new List<string> { "run", gameExe, "--execute" };
             if (V("vil:console", "series-x") == "series-s") args.AddRange(new[] { "--console", "series-s" });
             var budget = V("opt:stream_budget", "default");
@@ -331,6 +512,7 @@ namespace VILauncher.Core
                 psi.EnvironmentVariables.Remove(k);
             var env = psi.EnvironmentVariables;
             env["LARP_CACHE_DIR"] = CacheDir;
+            env["LARP_PIPELINE_CACHE_DIR"] = PipelineDir;
             env["LARP_DATA_DIR"] = DataDir;
             env["LARP_FRAME_RATE"] = V("opt:frame_rate", "60");
             env["LARP_DLSS_PATH"] = Path.Combine(Bin, "dlss");
@@ -338,12 +520,26 @@ namespace VILauncher.Core
             env["LARP_DS_TRIGGERS"] = "1";
             env["LARP_PROMPTS"] = V("vil:prompts", "auto");
             env["LARP_TRAINER"] = "1";
+            // The performance panel (frame rate, frame times, VRAM) from the start; F9 hides it.
+            env["LARP_PERF_OVERLAY"] = "1";
             env["NO_COLOR"] = "1";
+            // Our F1 menu: "Save and restart" ends larp with 75, the launcher starts it again.
+            env["LARP_VI_RESTART_EXIT"] = "1";
+            // The F1 menu as Darner's was: the launcher's mark, and its words for the rows.
+            var icon = CnfMenuWords.IconFile();
+            if (icon.Length > 0) env["LARP_VI_ICON"] = icon;
+            var words = CnfMenuWords.Write(Loc.I.Lang == "ru");
+            if (words.Length > 0) env["LARP_VI_WORDS"] = words;
+            // The game's window: the launcher's mark and the title without FPS digits.
+            env["LARP_VI_WINDOW_ICON"] = Icon.File();
+            env["LARP_VI_WINDOW_TITLE"] = "GTA VI";
+            // The menu in the launcher's language, unless one is picked in settings.ini.
+            if (V("opt:language", "default") == "default") env["LARP_LANGUAGE"] = Loc.I.Lang == "ru" ? "ru" : "en";
             var controls = V("vil:controls", "auto");
             if (controls != "auto") env["LARP_CONTROLS"] = controls;
             if (V("vil:hdr", "0") == "1") env["LARP_HDR"] = "1";
             if (V("vil:mfg_unlocker", "0") == "1") env["LARP_MFG_UNLOCKER"] = "1";
-            foreach (var d in new[] { CacheDir, DataDir, LogDir }) Directory.CreateDirectory(d);
+            foreach (var d in new[] { CacheDir, PipelineDir, DataDir, LogDir }) Directory.CreateDirectory(d);
             return psi;
         }
 
@@ -367,8 +563,24 @@ namespace VILauncher.Core
         static readonly (string Key, string Default)[] OptionKeys = { ("frame_rate", "60"), ("stream_budget", "default") };
         static readonly (string Key, string Default)[] ControlKeys =
         {
-            ("sensitivity", "1.0"), ("invert_y", "0"), ("wheel_invert", "0"), ("vehicle_auto_center", "1"), ("keyboard_driving", "0"),
+            ("sensitivity", "1.0"), ("invert_y", "0"), ("wheel_invert", "0"), ("vehicle_auto_center", "1"), ("keyboard_driving", "1"),
         };
+
+        /// <summary>larp's own controls.ini defaults have the mouse buttons as gas and brake;
+        /// the launcher writes the example with keyboard driving on (W and S), as Darner has it,
+        /// when the file is not there yet. It is the title's file from then on.</summary>
+        static void EnsureControls()
+        {
+            try
+            {
+                var example = Path.Combine(Home, "controls.example.ini");
+                if (File.Exists(ControlsIni) || !File.Exists(example)) return;
+                var text = File.ReadAllText(example);
+                text = Regex.Replace(text, @"(?m)^keyboard_driving\s*=\s*0\s*$", "keyboard_driving = 1");
+                File.WriteAllText(ControlsIni, text, new UTF8Encoding(false));
+            }
+            catch { }
+        }
 
         /// <summary>Every value the page shows, by its name there: <c>larp:key</c> (settings.ini),
         /// <c>opt:key</c> (options.ini), <c>ctl:key</c> (controls.ini), <c>vil:key</c> (vi-launcher.ini).
@@ -593,7 +805,7 @@ namespace VILauncher.Core
             return values;
         }
 
-        static readonly Dictionary<string, (string En, string Ru)> ValueNames = new Dictionary<string, (string, string)>
+        internal static readonly Dictionary<string, (string En, string Ru)> ValueNames = new Dictionary<string, (string, string)>
         {
             ["default"] = ("As in the game", "Как в игре"),
             ["off"] = ("Off", "Выкл"),

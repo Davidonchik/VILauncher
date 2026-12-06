@@ -61,6 +61,13 @@ namespace VILauncher.Core
         /// <summary>The first start on CNF filled in a preset for this PC (once).</summary>
         [DataMember(Order = 16)] public bool CnfDefaultsApplied { get => cnfDefaults; set => Set(ref cnfDefaults, value); }
         bool cnfDefaults;
+        /// <summary>The same as <see cref="BuildSecondsPerPart"/>, <see cref="BuildLinkSeconds"/> and
+        /// <see cref="BuildParts"/>, for the build of CNF's larp with our F1 menu.</summary>
+        [DataMember(Order = 17)] public double CnfBuildSecondsPerPart { get => cnfBuildPerPart; set => Set(ref cnfBuildPerPart, value); }
+        [DataMember(Order = 18)] public double CnfBuildLinkSeconds { get => cnfBuildLink; set => Set(ref cnfBuildLink, value); }
+        [DataMember(Order = 19)] public int CnfBuildParts { get => cnfBuildParts; set => Set(ref cnfBuildParts, value); }
+        double cnfBuildPerPart, cnfBuildLink;
+        int cnfBuildParts;
         public bool IsCnf => engine != "darner";
         double buildPerPart, buildLink;
         int buildParts;

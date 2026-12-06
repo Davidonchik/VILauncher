@@ -84,18 +84,68 @@ namespace VILauncher
         static Dictionary<string, string> CnfPreset(HardwareProfile hw)
         {
             var rtx = hw.Nvidia && hw.RtxGen >= 20;
-            var seriesX = rtx && hw.RtxGen >= 30 && hw.VramGb >= 12;
+            var vram = hw.VramGb;
+            var unknown = vram <= 0;
+            var tiny = !unknown && vram <= 4;
+            var veryTight = !unknown && vram <= 6;
+            var tight = unknown || vram <= 8;
+            var big = vram >= 12;
+            var seriesX = rtx && hw.RtxGen >= 30 && vram >= 12;
+            // "default" is what the title uses on its own: 1080p, full textures, reflex on,
+            // first person off, frame generation off. The launcher's list has no explicit
+            // values for those, so the preset names the default.
+            var screen = hw.ScreenH >= 1440 ? "2560x1440" : hw.ScreenH >= 1080 ? "default" : "1280x720";
+            // A small card on a large screen gets a smaller output window and a lower
+            // render size; an 8 GB card at 1440p keeps the screen and renders 848x480.
+            string res, mode;
+            if (tiny)
+            {
+                res = hw.ScreenH >= 1440 ? "1280x720" : screen;
+                mode = "balanced";
+            }
+            else if (veryTight)
+            {
+                res = hw.ScreenH >= 1440 ? "1664x936" : screen;
+                mode = "balanced";
+            }
+            else if (tight)
+            {
+                res = screen;
+                mode = screen == "2560x1440" ? "ultra performance" : "quality";
+            }
+            else
+            {
+                res = screen;
+                mode = rtx && hw.RtxGen >= 30 ? "quality" : "balanced";
+            }
+            var lowEffects = !unknown && vram <= 8 && hw.ScreenH >= 1440;
+            var highEffects = big;
             return new Dictionary<string, string>
             {
                 ["vil:console"] = seriesX ? "series-x" : "series-s",
                 ["opt:frame_rate"] = "60",
-                ["opt:stream_budget"] = hw.VramGb > 0 && hw.VramGb <= 8 ? "2500" : "default",
+                ["opt:stream_budget"] = tiny ? "1500" : veryTight ? "2000" : tight ? "2500" : vram >= 16 ? "4000" : vram >= 12 ? "3500" : "default",
+                ["larp:resolution"] = res,
                 ["larp:upscaler"] = rtx ? "dlss" : "fsr",
-                ["larp:upscaler_mode"] = rtx && hw.RtxGen >= 30 ? "quality" : "balanced",
-                ["larp:frame_generation"] = hw.Nvidia && hw.RtxGen >= 40 ? "2x" : "off",
-                ["larp:reflex"] = hw.Nvidia ? "on" : "default",
-                ["vil:controls"] = "auto",
+                ["larp:upscaler_mode"] = mode,
+                ["larp:upscaler_sharpening"] = tight ? "0.2" : "0.3",
+                ["larp:frame_generation"] = hw.Nvidia && hw.RtxGen >= 40 ? "2x" : "default",
+                ["larp:frame_generator"] = "default",
+                ["larp:reflex"] = "default",
+                ["larp:motion_blur"] = "off",
+                ["larp:first_person"] = "default",
+                ["larp:texture_detail"] = tiny ? "2 levels down" : veryTight ? "1 level down" : "default",
+                ["larp:texture_streaming_quality"] = tiny || veryTight ? "low" : "default",
+                ["larp:global_illumination_quality"] = highEffects ? "high" : lowEffects ? "low" : "default",
+                ["larp:lighting_quality"] = highEffects ? "high" : lowEffects ? "low" : "default",
+                ["larp:water_reflection_ssr"] = tight ? "off" : "default",
+                ["larp:water_reflection_res_x"] = tiny ? "1024" : tight ? "2048" : "default",
+                ["larp:water_reflection_res_y"] = tiny ? "512" : tight ? "1024" : "default",
+                ["larp:lod_scale"] = tiny || veryTight ? "0.5" : "default",
+                ["larp:small_cull_threshold"] = tiny || veryTight ? "2" : "default",
+                ["vil:controls"] = "mnk",
                 ["vil:prompts"] = "auto",
+                ["ctl:keyboard_driving"] = "1",
             };
         }
 
@@ -416,12 +466,12 @@ namespace VILauncher
                     PrepLook(true);
                 }
                 BtnPlay.IsEnabled = true;
-                BtnPlay.ToolTip = Loc.T("UpdButtonHint");
+                BtnPlay.ToolTip = Loc.T(IsCnf ? "UpdButtonHintCnf" : "UpdButtonHint");
                 PlayGlyph.Visibility = Visibility.Collapsed;
                 PlayText.Text = Loc.T("UpdButton");
                 PrepPanel.Visibility = Visibility.Visible;
                 PrepPanel.ToolTip = updStep.Length > 0 ? updStep : null;
-                PrepStage.Text = Loc.T(installingTools ? "ToolsPanelTitle" : updating ? "UpdTitle" : "UpdCheckingTitle");
+                PrepStage.Text = Loc.T(installingTools ? "ToolsPanelTitle" : updating ? (IsCnf ? "UpdTitleCnf" : "UpdTitle") : "UpdCheckingTitle");
                 PrepCount.Text = Compiling ? BuildStepText() : updStep.Length > 0 ? updStep : Loc.T("UpdPleaseWait");
                 PrepEta.Text = UpdateEtaText();
                 PrepEta.Visibility = Visibility.Visible;
@@ -1483,6 +1533,9 @@ namespace VILauncher
                 {
                     // Its own series-*.cmd read the game's folder from here: kept the same as ours.
                     Cnf.WriteGameDir(Cfg.GameExe);
+                    // What Americas Launcher's larp compiled, where this one reads it.
+                    var adopted = await Task.Run(() => Cnf.AdoptLegacyBlobs());
+                    if (adopted > 0) Log(Loc.F("CnfBlobsAdopted", adopted), LogLevel.Good);
                     if (!r.StartCnf(Cfg.GameExe, Cnf.Read())) throw new Exception("larp.exe");
                 }
                 else if (!r.Start(Cfg.VictoryExe, Cfg.GameExe, Cfg.Lang, Core.Icon.File(), Core.Icon.MenuFile(), preload, Cfg.Animations, clear)) throw new Exception("victory.exe");

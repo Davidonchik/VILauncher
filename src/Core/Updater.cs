@@ -85,7 +85,7 @@ namespace VILauncher.Core
         /// <summary>The release the patch was made against.</summary>
         public static string PatchBase => Resource("vi-ui-base.txt").Trim();
 
-        static string Resource(string name)
+        internal static string Resource(string name)
         {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
             using (var r = new StreamReader(s, new UTF8Encoding(false)))
@@ -315,14 +315,31 @@ namespace VILauncher.Core
             var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["DARNER_BUILD_NAME"] = tag + "-vi", ["VICTORY_BUILD_NAME"] = tag + "-vi" };
             // How many parts the build has, for the progress shown: "PARTS n"; and the program's own
             // parts (victory-gpu, victory-hle…), once all are done the program itself is compiled.
-            var (parts, direct) = await Parts(cargo, program, env, stop);
+            var told = await Progress(cargo, program, BuildDir, env, say, stop);
+            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", program, "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
+            {
+                say("ERR build");
+                return null;
+            }
+            var built = Path.Combine(TargetDir, "release", program + ".exe");
+            var info = BuildOf(built);
+            if (!info.Ours || info.Tag != tag) { say("ERR build"); return null; }
+            return built;
+        }
+
+        /// <summary>The progress of a Cargo build of <paramref name="program"/> in <paramref name="dir"/>,
+        /// for the panel beside Play (Darner's and CNF's alike): "PARTS n", the parts it has, said
+        /// now; then, from Cargo's JSON messages passed to the action returned, "PART built"
+        /// (compiled now) or "PART fresh" (from the last build) for each part done, and "LINK" once
+        /// the program's own parts are done and only the program itself is left: the long last
+        /// step (the whole program optimised as one). Other lines go to <paramref name="say"/>.</summary>
+        internal static async Task<Action<string>> Progress(string cargo, string program, string dir, IDictionary<string, string> env, Action<string> say, CancellationToken stop)
+        {
+            var (parts, direct) = await Parts(cargo, program, dir, env, stop);
             if (parts > 0) say("PARTS " + parts);
-            // Cargo's messages as JSON on its output: each part done is "PART built" (compiled now)
-            // or "PART fresh" (from the last build); "LINK" when the program itself is compiled,
-            // the long last step (the whole program optimised as one, on one core).
             var waiting = new HashSet<string>(direct);
             var linking = false;
-            Action<string> told = line =>
+            return line =>
             {
                 if (line.StartsWith("LOG {"))
                 {
@@ -341,25 +358,16 @@ namespace VILauncher.Core
                 }
                 say(line);
             };
-            if (await Run(cargo, new[] { "build", "--release", "--locked", "-p", program, "--message-format", "json-render-diagnostics" }, BuildDir, env, told, stop, ProcessPriorityClass.BelowNormal) != 0)
-            {
-                say("ERR build");
-                return null;
-            }
-            var built = Path.Combine(TargetDir, "release", program + ".exe");
-            var info = BuildOf(built);
-            if (!info.Ours || info.Tag != tag) { say("ERR build"); return null; }
-            return built;
         }
 
         /// <summary>The packages the build of victory compiles (each about one part; 0 if
         /// <c>cargo tree</c> could not tell), and the program's own direct ones (by name).</summary>
-        static async Task<(int, string[])> Parts(string cargo, string program, IDictionary<string, string> env, CancellationToken stop)
+        static async Task<(int, string[])> Parts(string cargo, string program, string dir, IDictionary<string, string> env, CancellationToken stop)
         {
             var seen = new HashSet<string>();
             var direct = new HashSet<string>();
             // --prefix depth: "1victory-gpu v0.1.0 (...)" for a direct one.
-            var code = await Run(cargo, new[] { "tree", "--locked", "-p", program, "-e", "normal,build", "--prefix", "depth", "-f", "{p}" }, BuildDir, env,
+            var code = await Run(cargo, new[] { "tree", "--locked", "-p", program, "-e", "normal,build", "--prefix", "depth", "-f", "{p}" }, dir, env,
                 line =>
                 {
                     if (!line.StartsWith("LOG ")) return;
@@ -424,14 +432,14 @@ namespace VILauncher.Core
             return exe;
         }
 
-        static void TryDelete(string dir)
+        internal static void TryDelete(string dir)
         {
             try { Directory.Delete(dir, true); } catch { }
         }
 
         /// <summary>A console program hidden, each line of its output to <paramref name="say"/>
         /// ("LOG ..."); its exit code (-1: it did not start, -2: stopped).</summary>
-        static Task<int> Run(string file, IEnumerable<string> args, string dir, IDictionary<string, string> env,
+        internal static Task<int> Run(string file, IEnumerable<string> args, string dir, IDictionary<string, string> env,
             Action<string> say, CancellationToken stop, ProcessPriorityClass? priority = null)
         {
             return Task.Run(() =>

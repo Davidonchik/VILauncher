@@ -1,5 +1,6 @@
 ﻿// SPDX-License-Identifier: GPL-3.0-or-later
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -56,7 +57,7 @@ namespace VILauncher
         bool Wanted()
         {
             if (latest == null) return false;
-            if (IsCnf) return !Cnf.Installed || !installed.Known || Cnf.Compare(latest.Tag, installed.Tag) > 0;
+            if (IsCnf) return !Cnf.Installed || !installed.Known || Cnf.Compare(latest.Tag, installed.Tag) > 0 || !Cnf.HasMenu(installed.Tag);
             if (!installed.Known) return true;
             var c = Updater.Compare(latest.Tag, installed.Tag);
             return c > 0 || (c == 0 && !installed.Ours && installed.Name != installed.Tag);
@@ -206,6 +207,7 @@ namespace VILauncher
             var source = Updater.FindSource(Cfg.VictorySource, Cfg.VictoryExe);
             parts = partsDone = partsBuilt = 0;
             partsStarted = linkStarted = default;
+            buildingCnf = false;
             // The time left counts down while Cargo says nothing (its last step is minutes long).
             if (updTick == null) updTick = Timer(1000, () => { if (updating) UpdateState(); }, repeat: true);
             updTick.Start();
@@ -237,6 +239,11 @@ namespace VILauncher
                 UpdateUpdates();
                 return;
             }
+            if (CnfGameRunning())
+            {
+                Toast(Loc.T("CnfGameRunning"), LogLevel.Warn);
+                return;
+            }
             var release = latest;
             var tag = release.Tag;
             updating = true;
@@ -249,7 +256,9 @@ namespace VILauncher
             UpdateUpdates();
             if (updTick == null) updTick = Timer(1000, () => { if (updating) UpdateState(); }, repeat: true);
             updTick.Start();
-            var ok = await Cnf.Install(release, Cfg.GameExe, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
+            // The release is there already, only without our menu: not downloaded again.
+            var have = Cnf.Installed && Cnf.InstalledInfo().Tag == tag;
+            var ok = have || await Cnf.Install(release, Cfg.GameExe, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
             await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);   // the last lines first
             updTick.Stop();
             updating = false;
@@ -263,12 +272,58 @@ namespace VILauncher
                 return;
             }
             updStep = "";
-            Log(Loc.F("UpdDoneCnf", tag), LogLevel.Good);
-            Toast(Loc.F("UpdDoneCnf", tag), LogLevel.Good);
+            if (!have) Log(Loc.F("UpdDoneCnf", tag), LogLevel.Good);
+            await ReadInstalled();
+            // Our F1 menu: larp built from its source with our patch (the release's larp.exe runs
+            // meanwhile, and stays when it cannot be built).
+            await BuildCnfMenu(tag);
+            if (!have || Cnf.HasMenu(tag)) Toast(Loc.F(Cnf.HasMenu(tag) ? "UpdDoneCnfMenu" : "UpdDoneCnf", tag), LogLevel.Good);
             await ReadInstalled();
             UpdateUpdates();
             // A release may bring options of its own in settings.ini.
             await ReloadCatalog();
+        }
+
+        /// <summary>Whether a larp.exe (the game, whatever started it) is running: larp.exe is
+        /// in use then, and a build cannot put its own in place.</summary>
+        static bool CnfGameRunning()
+        {
+            try { return Process.GetProcessesByName("larp").Length > 0; } catch { return false; }
+        }
+
+        /// <summary>larp with our F1 menu, built for <paramref name="tag"/> and put in place of the
+        /// release's larp.exe. Not while the game runs (larp.exe is in use then).</summary>
+        async Task BuildCnfMenu(string tag)
+        {
+            if (run != null || CnfGameRunning() || Cnf.HasMenu(tag)) return;
+            if (!await EnsureTools()) return;
+            updating = true;
+            compiled = 0;
+            updStarted = DateTime.UtcNow;
+            updBuildStarted = default;
+            updError = "";
+            updStop = new CancellationTokenSource();
+            parts = partsDone = partsBuilt = 0;
+            partsStarted = linkStarted = default;
+            buildingCnf = true;
+            UpdateUpdates();
+            if (updTick == null) updTick = Timer(1000, () => { if (updating) UpdateState(); }, repeat: true);
+            updTick.Start();
+            var ok = await Cnf.BuildMenu(tag, line => Dispatcher.BeginInvoke(new Action(() => OnUpdateLine(line, tag))), updStop.Token);
+            await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+            updTick.Stop();
+            updating = false;
+            updStep = "";
+            if (ok) RememberBuildTimes();
+            if (ok)
+            {
+                Log(Loc.F("UpdDoneCnfMenu", tag), LogLevel.Good);
+                return;
+            }
+            if (updError.Length == 0) updError = Loc.F("UpdErr_build", tag);
+            Log(updError, LogLevel.Warn);
+            Toast(updError, LogLevel.Warn);
+            UpdateUpdates();
         }
 
         /// <summary>CNF's zip coming down: how far (0-100; -1: not downloading), and since when.</summary>
@@ -308,7 +363,7 @@ namespace VILauncher
             {
                 int.TryParse(line.Substring(6), out parts);
                 // The last build's count where there is one: Cargo builds some packages twice.
-                if (Cfg.BuildParts > 0 && Math.Abs(Cfg.BuildParts - parts) < parts / 2) parts = Cfg.BuildParts;
+                if (KnownParts > 0 && Math.Abs(KnownParts - parts) < parts / 2) parts = KnownParts;
                 partsStarted = DateTime.UtcNow;
             }
             else if (line == "PART fresh" || line == "PART built")
@@ -324,7 +379,7 @@ namespace VILauncher
             else if (line == "LINK")
             {
                 linkStarted = DateTime.UtcNow;
-                Log(Loc.T("UpdLinking"));
+                Log(Loc.T(buildingCnf ? "UpdLinkingCnf" : "UpdLinking"));
             }
             else if (line.StartsWith("LOG "))
             {
@@ -348,6 +403,30 @@ namespace VILauncher
         /// (v2026.12.01.01-test) compiled its 96 parts in 75 s and took 270 s over the last step.</summary>
         const double DefaultLinkSeconds = 270, DefaultSecondsPerPart = 0.8;
 
+        /// <summary>The same for CNF's larp (thin LTO: a much shorter last step), measured on the
+        /// Ryzen 7 5800X: a clean build of v1.1.12 with our menu compiled its 86 parts in 53 s and
+        /// took 160 s over the last step.</summary>
+        const double CnfDefaultLinkSeconds = 160, CnfDefaultSecondsPerPart = 0.65;
+
+        /// <summary>The build going on is CNF's larp, not Darner's: its own times, kept apart.</summary>
+        bool buildingCnf;
+
+        int KnownParts
+        {
+            get => buildingCnf ? Cfg.CnfBuildParts : Cfg.BuildParts;
+            set { if (buildingCnf) Cfg.CnfBuildParts = value; else Cfg.BuildParts = value; }
+        }
+        double KnownLinkSeconds
+        {
+            get => buildingCnf ? Cfg.CnfBuildLinkSeconds : Cfg.BuildLinkSeconds;
+            set { if (buildingCnf) Cfg.CnfBuildLinkSeconds = value; else Cfg.BuildLinkSeconds = value; }
+        }
+        double KnownSecondsPerPart
+        {
+            get => buildingCnf ? Cfg.CnfBuildSecondsPerPart : Cfg.BuildSecondsPerPart;
+            set { if (buildingCnf) Cfg.CnfBuildSecondsPerPart = value; else Cfg.BuildSecondsPerPart = value; }
+        }
+
         bool Compiling => updating && parts > 0 && partsStarted != default;
 
         /// <summary>The build's seconds left: the parts not done at the rate this build compiles
@@ -356,7 +435,7 @@ namespace VILauncher
         double BuildSecondsLeft()
         {
             var now = DateTime.UtcNow;
-            var link = Cfg.BuildLinkSeconds > 0 ? Cfg.BuildLinkSeconds : DefaultLinkSeconds;
+            var link = KnownLinkSeconds > 0 ? KnownLinkSeconds : buildingCnf ? CnfDefaultLinkSeconds : DefaultLinkSeconds;
             if (linkStarted != default)
             {
                 // Longer than last time: a little more each second, not a "5 s" that never ends.
@@ -364,7 +443,7 @@ namespace VILauncher
                 return Math.Max(link - spent, 10 + 0.1 * spent);
             }
             var measured = partsBuilt >= 8 ? (now - partsStarted).TotalSeconds / partsBuilt : 0;
-            var known = Cfg.BuildSecondsPerPart > 0 ? Cfg.BuildSecondsPerPart : DefaultSecondsPerPart;
+            var known = KnownSecondsPerPart > 0 ? KnownSecondsPerPart : buildingCnf ? CnfDefaultSecondsPerPart : DefaultSecondsPerPart;
             var perPart = measured > 0 ? (measured + known) / 2 : known;
             // The program itself is the last part: its time is the last step's.
             var left = Math.Max(0, parts - partsDone - 1);
@@ -375,12 +454,12 @@ namespace VILauncher
         /// to say something, and ended in the last step.</summary>
         void RememberBuildTimes()
         {
-            if (partsDone > 0) Cfg.BuildParts = partsDone;
+            if (partsDone > 0) KnownParts = partsDone;
             if (linkStarted == default) { Restart(saveTimer); return; }
             var now = DateTime.UtcNow;
-            Cfg.BuildLinkSeconds = Math.Round((now - linkStarted).TotalSeconds);
+            KnownLinkSeconds = Math.Round((now - linkStarted).TotalSeconds);
             if (partsBuilt >= 8 && partsStarted != default)
-                Cfg.BuildSecondsPerPart = Math.Round((linkStarted - partsStarted).TotalSeconds / partsBuilt, 2);
+                KnownSecondsPerPart = Math.Round((linkStarted - partsStarted).TotalSeconds / partsBuilt, 2);
             Restart(saveTimer);
         }
 
@@ -436,7 +515,7 @@ namespace VILauncher
 
         /// <summary>What the panel beside Play says of the build: the parts done, or the last step.</summary>
         string BuildStepText() =>
-            linkStarted != default ? Loc.T("UpdLinking")
+            linkStarted != default ? Loc.T(buildingCnf ? "UpdLinkingCnf" : "UpdLinking")
             : Loc.F("UpdParts", Math.Min(partsDone, parts), parts);
 
         /// <summary>How far the build is, 0 to 100, by time: elapsed over elapsed and left.</summary>
@@ -463,7 +542,8 @@ namespace VILauncher
             var began = build ? updBuildStarted : updStarted;
             if (began == default) return Loc.F("UpdEta", 2);
             var elapsed = Math.Max(0, (DateTime.UtcNow - began).TotalSeconds);
-            var budget = build ? 420 : 90;
+            // Before the parts are counted: Darner's build is about seven minutes, larp's two.
+            var budget = build ? (buildingCnf ? 150 : 420) : 90;
             var left = Math.Max(45, budget - elapsed);
             var minutes = Math.Min(10, Math.Max(1, (int)Math.Ceiling(left / 60)));
             return Loc.F("UpdEta", minutes);
