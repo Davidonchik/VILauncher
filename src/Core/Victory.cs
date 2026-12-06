@@ -372,9 +372,13 @@ namespace VILauncher.Core
         StreamWriter log;
         readonly object logLock = new object();
 
+        static readonly System.Text.RegularExpressions.Regex Ansi = new System.Text.RegularExpressions.Regex(@"\x1b\[[0-9;?]*[A-Za-z]");
+
         void Out(string line)
         {
             if (line == null) return;
+            // CNF's log lines come coloured (tracing's ANSI codes): plain text for the log.
+            if (line.IndexOf('\x1b') >= 0) line = Ansi.Replace(line, "");
             if (log != null) lock (logLock) try { log.WriteLine(line); } catch { }
             Line?.Invoke(line);
         }

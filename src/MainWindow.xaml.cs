@@ -364,7 +364,7 @@ namespace VILauncher
                 // The release it is, and whether it carries our interface (else the file's date).
                 var culture = new CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US");
                 BuildText.Text = IsCnf
-                    ? Loc.F("BuildLineCnf", installed.Known ? installed.Tag : File.GetLastWriteTime(EngineExe).ToString("d MMMM yyyy", culture))
+                    ? Loc.F("BuildLineCnf", installed.Known ? installed.Tag : File.GetLastWriteTime(EngineExe).ToString("d MMMM yyyy", culture)) + CnfPipesReady()
                     : installed.Known
                     ? Loc.F("BuildLine", installed.Tag + (installed.Ours ? "  ·  " + Loc.T("UpdOurs") : ""))
                     : Loc.F("BuildLine", File.GetLastWriteTime(Cfg.VictoryExe).ToString("d MMMM yyyy", culture));
@@ -394,8 +394,10 @@ namespace VILauncher
                 PrepAgain.Visibility = Visibility.Collapsed;
                 PrepLook(false);
                 PrepStopLook(BtnPlay.IsMouseOver);
+                if (CnfPreparing) CnfPrepPanel();
                 return;
             }
+            CnfTaskbar();
             // A first update (or a missing victory.exe) takes the same card and light as a
             // preload: the same ring runs while it downloads/builds, with the step beside it.
             var updateBusy = updating || (checking && !victory);
@@ -1468,6 +1470,7 @@ namespace VILauncher
             r.Line += line => gameLines.Enqueue(line);
             r.Exited += code => Dispatcher.BeginInvoke(new Action(() => OnGameExit(r, code)));
             runStarted = DateTime.UtcNow;
+            CnfRunBegins();
             gameShown = gameSeen = false;
             gameGoneSince = wrapperGoneSince = null;
             Log(Loc.F("LogLaunch", Cfg.GameExe + (preload ? "  (preload)" : clear ? "  (clear shaders)" : "")), LogLevel.Accent);
@@ -1745,6 +1748,7 @@ namespace VILauncher
         {
             for (int n = 0; n < 300 && gameLines.TryDequeue(out var line); n++)
             {
+                if (IsCnf) CnfGameLine(line);
                 var l = line.ToLowerInvariant();
                 Log(line, l.Contains("panic") || l.Contains("error") ? LogLevel.Bad : l.Contains("warn") ? LogLevel.Warn : LogLevel.Info);
             }

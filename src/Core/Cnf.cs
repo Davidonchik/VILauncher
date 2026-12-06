@@ -324,6 +324,7 @@ namespace VILauncher.Core
             env["LARP_DS_TRIGGERS"] = "1";
             env["LARP_PROMPTS"] = V("vil:prompts", "auto");
             env["LARP_TRAINER"] = "1";
+            env["NO_COLOR"] = "1";
             var controls = V("vil:controls", "auto");
             if (controls != "auto") env["LARP_CONTROLS"] = controls;
             if (V("vil:hdr", "0") == "1") env["LARP_HDR"] = "1";
