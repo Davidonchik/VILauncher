@@ -123,8 +123,10 @@ namespace VILauncher.Core
                             var size = asset.TryGetValue("size", out var s) ? Convert.ToInt64(s) : 0;
                             var digest = asset.TryGetValue("digest", out var d) ? Convert.ToString(d) ?? "" : "";
                             var sha = digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? digest.Substring(7) : "";
-                            if (Regex.IsMatch(name, @"-windows-nvidia-FULL\.zip$", RegexOptions.IgnoreCase)) { r.FullUrl = url; r.FullSha = sha; r.FullSize = size; }
-                            else if (Regex.IsMatch(name, @"-windows-nvidia-UPDATE\.zip$", RegexOptions.IgnoreCase)) { r.UpdateUrl = url; r.UpdateSha = sha; r.UpdateSize = size; }
+                            // "-windows-nvidia-FULL.zip" up to v1.1.x, "-windows-FULL.zip" from v1.2.4 on
+                            // (the AMD and Linux zips have "-amd-" and "-linux-" there: not these).
+                            if (Regex.IsMatch(name, @"-windows(-nvidia)?-FULL\.zip$", RegexOptions.IgnoreCase)) { r.FullUrl = url; r.FullSha = sha; r.FullSize = size; }
+                            else if (Regex.IsMatch(name, @"-windows(-nvidia)?-UPDATE\.zip$", RegexOptions.IgnoreCase)) { r.UpdateUrl = url; r.UpdateSha = sha; r.UpdateSize = size; }
                         }
                     return IsTag(r.Tag) && r.FullUrl != null ? r : null;
                 }

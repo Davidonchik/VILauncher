@@ -80,7 +80,7 @@ namespace VILauncher
             latest = found;
             if (latest == null)
             {
-                if (asked) Toast(Loc.T("UpdOffline"), LogLevel.Warn);
+                if (asked) Toast(Loc.T(OfflineKey), LogLevel.Warn);
                 UpdateUpdates();
                 return;
             }
@@ -549,6 +549,9 @@ namespace VILauncher
             return Loc.F("UpdEta", minutes);
         }
 
+        /// <summary>"Could not check the releases", naming the engine whose releases were checked.</summary>
+        string OfflineKey => IsCnf ? "UpdOfflineCnf" : "UpdOffline";
+
         void UpdateUpdates()
         {
             if (UpdInstalled == null) return;
@@ -559,7 +562,7 @@ namespace VILauncher
                 : Loc.T("UpdUnknown");
             var date = latest == null ? "" : latest.Published.ToLocalTime().ToString(Cfg.Lang == "ru" ? "d MMMM" : "MMMM d", new System.Globalization.CultureInfo(Cfg.Lang == "ru" ? "ru-RU" : "en-US"));
             UpdLatest.Text = checking ? Loc.T("UpdChecking")
-                : latest == null ? Loc.T("UpdOffline")
+                : latest == null ? Loc.T(OfflineKey)
                 : Wanted() ? Loc.F("UpdLatest", latest.Tag, date)
                 : Loc.T("UpdUpToDate") + "  ·  " + Loc.F("UpdLatest", latest.Tag, date);
             string status = updating ? updStep

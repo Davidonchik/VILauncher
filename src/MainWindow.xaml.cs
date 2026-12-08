@@ -424,7 +424,8 @@ namespace VILauncher
             var busy = updating || readyExe != null || updateAfterGame || checking;
             string problem = null;
             if (!game) problem = Loc.T("MissingGame");
-            else if (!victory && !busy && !offered) problem = updError.Length > 0 ? updError : Loc.T(IsCnf ? "MissingCnf" : "MissingVictory");
+            // Not installed, and no release found to install: "press Install" would point at nothing.
+            else if (!victory && !busy && !offered) problem = updError.Length > 0 ? updError : latest == null ? Loc.T(OfflineKey) : Loc.T(IsCnf ? "MissingCnf" : "MissingVictory");
             ProblemText.Text = problem ?? "";
             Problem.Visibility = problem != null && run == null ? Visibility.Visible : Visibility.Collapsed;
 
