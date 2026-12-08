@@ -373,6 +373,9 @@ namespace VILauncher.Core
         static string BuildDir => Path.Combine(Updater.DataDir, "cnf-build");
         static string TargetDir => Path.Combine(Updater.DataDir, "cnf-target");
         static string MenuFile => Path.Combine(Home, "vi-launcher-menu.txt");
+        /// <summary>"tag patch-hash" of a release our patch did not go onto: not tried again until
+        /// a launcher with another patch (or another release) comes.</summary>
+        static string MenuFailedFile => Path.Combine(Home, "vi-launcher-menu-failed.txt");
         /// <summary>larp.exe as the release brought it: run when ours could not be built.</summary>
         static string StockExe => Path.Combine(Bin, "larp-release.exe");
 
@@ -401,6 +404,14 @@ namespace VILauncher.Core
         public static bool HasMenu(string tag)
         {
             try { return File.Exists(Exe) && File.Exists(MenuFile) && File.ReadAllText(MenuFile).Trim() == MenuMark(tag); }
+            catch { return false; }
+        }
+
+        /// <summary>Our patch did not go onto this release (with this launcher's patch): the
+        /// release's own menu stays, and no Update is offered for it.</summary>
+        public static bool MenuFailed(string tag)
+        {
+            try { return File.Exists(MenuFailedFile) && File.ReadAllText(MenuFailedFile).Trim() == MenuMark(tag); }
             catch { return false; }
         }
 
@@ -453,7 +464,12 @@ namespace VILauncher.Core
                 // A partial clone: the base release's files are fetched for the three-way apply.
                 foreach (var file in Regex.Matches(text, @"^diff --git a/(\S+) b/", RegexOptions.Multiline).Cast<Match>().Select(m => m.Groups[1].Value).Distinct())
                     await Updater.Run(git, new[] { "-C", BuildDir, "cat-file", "-e", patchBase + ":" + file }, BuildDir, null, _ => { }, stop);
-                if (await Updater.Run(git, new[] { "-C", BuildDir, "apply", "--3way", "--whitespace=nowarn", patch }, BuildDir, null, say, stop) != 0) { say("ERR patch"); return false; }
+                if (await Updater.Run(git, new[] { "-C", BuildDir, "apply", "--3way", "--whitespace=nowarn", patch }, BuildDir, null, say, stop) != 0)
+                {
+                    try { File.WriteAllText(MenuFailedFile, MenuMark(tag) + "\r\n"); } catch { }
+                    say("ERR cnfmenu");
+                    return false;
+                }
                 await Updater.Run(git, new[] { "-C", BuildDir, "reset", "--quiet" }, BuildDir, null, say, stop);
 
                 say("STEP build");
@@ -477,6 +493,7 @@ namespace VILauncher.Core
                 File.Delete(Exe);
                 File.Move(Exe + ".new", Exe);
                 File.WriteAllText(MenuFile, MenuMark(tag) + "\r\n");
+                try { File.Delete(MenuFailedFile); } catch { }
                 return true;
             }
             catch (OperationCanceledException) { return false; }

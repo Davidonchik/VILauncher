@@ -57,7 +57,7 @@ namespace VILauncher
         bool Wanted()
         {
             if (latest == null) return false;
-            if (IsCnf) return !Cnf.Installed || !installed.Known || Cnf.Compare(latest.Tag, installed.Tag) > 0 || !Cnf.HasMenu(installed.Tag);
+            if (IsCnf) return !Cnf.Installed || !installed.Known || Cnf.Compare(latest.Tag, installed.Tag) > 0 || (!Cnf.HasMenu(installed.Tag) && !Cnf.MenuFailed(installed.Tag));
             if (!installed.Known) return true;
             var c = Updater.Compare(latest.Tag, installed.Tag);
             return c > 0 || (c == 0 && !installed.Ours && installed.Name != installed.Tag);
@@ -556,7 +556,7 @@ namespace VILauncher
         {
             if (UpdInstalled == null) return;
             UpdInstalled.Text = IsCnf
-                ? (installed.Known ? Loc.F("UpdInstalled", "CNF " + installed.Tag) : Loc.T(Cnf.Installed ? "UpdUnknown" : "MissingCnf"))
+                ? (installed.Known ? Loc.F("UpdInstalled", "CNF " + installed.Tag) + (Cnf.MenuFailed(installed.Tag) ? "  ·  " + Loc.T("UpdCnfOwnMenu") : "") :Loc.T(Cnf.Installed ? "UpdUnknown" : "MissingCnf"))
                 : installed.Known
                 ? Loc.F("UpdInstalled", installed.Tag) + "  ·  " + Loc.T(installed.Ours ? "UpdOurs" : installed.Name == installed.Tag ? "UpdOfficialBuild" : "UpdDevBuild")
                 : Loc.T("UpdUnknown");

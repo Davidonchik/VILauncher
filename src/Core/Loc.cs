@@ -125,6 +125,8 @@ namespace VILauncher.Core
             ["UpdStep_cnffetch"] = ("Получаю релизы CNF…", "Getting CNF's releases…"),
             ["UpdStep_cnfpatch"] = ("Переношу меню VI на CNF {0}…", "Putting the VI menu on CNF {0}…"),
             ["UpdErr_cnfclone"] = ("Не удалось скачать исходники CNF: пока будет его собственное меню.", "Could not download CNF's source: its own menu stays for now."),
+            ["UpdErr_cnfmenu"] = ("Меню VI ещё не перенесено на CNF {0}: пока работает собственное меню larp, играть можно.", "The VI menu is not on CNF {0} yet: larp's own menu works meanwhile, and the game plays."),
+            ["UpdCnfOwnMenu"] = ("меню larp", "larp's menu"),
             ["UpdErr_cnfdownload"] = ("Не удалось скачать CNF {0}. Проверьте интернет и попробуйте ещё раз.", "Could not download CNF {0}. Check the connection and try again."),
             ["UpdErr_cnfcheck"] = ("Скачанный CNF {0} повреждён (контрольная сумма не совпала). Попробуйте ещё раз.", "The CNF {0} download is damaged (its checksum does not match). Try again."),
             ["UpdErr_cnfunpack"] = ("Не удалось установить CNF {0}: файлы не распаковались.", "Could not install CNF {0}: its files did not unpack."),
