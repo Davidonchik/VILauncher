@@ -499,6 +499,8 @@ namespace VILauncher
         /// <summary>The game closed: what waited for it.</summary>
         void UpdatesAfterGame()
         {
+            // CNF wrote the game's own values at its start: "As in the game (High)" from now on.
+            if (LarpLike) _ = LoadCatalog();
             if (readyExe != null) InstallReady();
             else if (updateAfterGame)
             {

@@ -28,7 +28,7 @@ namespace VILauncher
         /// <summary>(time, left) of the last minute, for the pace.</summary>
         readonly List<(DateTime at, long left)> cnfSamples = new List<(DateTime, long)>();
 
-        bool CnfPreparing => IsCnf && run != null && cnfHeld && !cnfDone && cnfTotal > 0;
+        bool CnfPreparing => LarpLike && run != null && cnfHeld && !cnfDone && cnfTotal > 0;
 
         void CnfRunBegins()
         {

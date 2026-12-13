@@ -1,8 +1,8 @@
 diff --git a/crates/larp-core/src/i18n.rs b/crates/larp-core/src/i18n.rs
-index ad5dc57..e848f77 100644
+index ae7df9a6..5197c488 100644
 --- a/crates/larp-core/src/i18n.rs
 +++ b/crates/larp-core/src/i18n.rs
-@@ -302,9 +302,13 @@ mod tests {
+@@ -543,9 +543,13 @@ mod tests {
                      pair[1].0
                  );
              }
@@ -18,10 +18,10 @@ index ad5dc57..e848f77 100644
                  locale.tag,
                  locale.messages.len(),
 diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
-index 8a3dd98..5057c68 100644
+index d4d0c952..8d1a4a49 100644
 --- a/crates/larp-gpu/src/host.rs
 +++ b/crates/larp-gpu/src/host.rs
-@@ -14024,6 +14024,10 @@ impl Meter {
+@@ -15299,6 +15299,10 @@ impl Meter {
                  }
              }
          }
@@ -33,7 +33,7 @@ index 8a3dd98..5057c68 100644
              // The window's own text, read without a message.
              let mut buffer = vec![0u16; 512];
 diff --git a/crates/larp-gpu/src/overlay.rs b/crates/larp-gpu/src/overlay.rs
-index 98a15af..5e832e4 100644
+index 98a15af7..5e832e4c 100644
 --- a/crates/larp-gpu/src/overlay.rs
 +++ b/crates/larp-gpu/src/overlay.rs
 @@ -209,9 +209,45 @@ pub fn show(panel: Panel) {
@@ -104,7 +104,7 @@ index 98a15af..5e832e4 100644
          };
          super::blend::draw(host, list, back, format, (width, height), buffer, f.RowPitch, at, (f.Width, f.Height))
 diff --git a/crates/larp-gpu/src/overlay/perf.rs b/crates/larp-gpu/src/overlay/perf.rs
-index fbecd2c..04667ee 100644
+index fbecd2c2..04667ee4 100644
 --- a/crates/larp-gpu/src/overlay/perf.rs
 +++ b/crates/larp-gpu/src/overlay/perf.rs
 @@ -92,7 +92,8 @@ fn poll_key() {
@@ -118,10 +118,10 @@ index fbecd2c..04667ee 100644
  }
  
 diff --git a/crates/larp-hle/src/modules/gameinput.rs b/crates/larp-hle/src/modules/gameinput.rs
-index 1d222b2..ba68d09 100644
+index 6e48dec5..429c1e6a 100644
 --- a/crates/larp-hle/src/modules/gameinput.rs
 +++ b/crates/larp-hle/src/modules/gameinput.rs
-@@ -429,14 +429,15 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
+@@ -484,14 +484,15 @@ fn with_keys(pad: PadState, keys: &PadState) -> PadState {
      }
  }
  
@@ -142,7 +142,7 @@ index 1d222b2..ba68d09 100644
      keys
  }
  
-@@ -474,8 +475,10 @@ fn menu_poll_state(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> (u32,
+@@ -552,8 +553,10 @@ fn menu_poll_state(pads: &[Option<PadState>; PADS], keys: &[KeyState]) -> (u32,
      // Virtual keys: F10, F7, the arrows, Enter, Escape, Tab, Page Up, Page Down,
      // Q and E (the tabs of the new look), Space and F (back to the default:
      // the row, the tab).
@@ -155,10 +155,10 @@ index 1d222b2..ba68d09 100644
          (0x26, menu::UP),
          (0x28, menu::DOWN),
 diff --git a/crates/larp-hle/src/modules/gameinput/mouse.rs b/crates/larp-hle/src/modules/gameinput/mouse.rs
-index 171409c..80fa298 100644
+index 1f00a7d6..bfd18a9d 100644
 --- a/crates/larp-hle/src/modules/gameinput/mouse.rs
 +++ b/crates/larp-hle/src/modules/gameinput/mouse.rs
-@@ -1271,6 +1271,14 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
+@@ -1307,6 +1307,14 @@ fn mutate_and_save(f: impl FnOnce(&mut LiveStore)) -> Result<PathBuf, String> {
          .map_err(|e| e.to_string())
  }
  
@@ -173,8 +173,8 @@ index 171409c..80fa298 100644
  pub(crate) fn controls_path() -> PathBuf {
      store().lock().unwrap_or_else(|e| e.into_inner()).path.clone()
  }
-@@ -2183,6 +2191,12 @@ pub fn handle_window_message(
-     };
+@@ -2647,6 +2655,12 @@ pub fn handle_window_message(
+ ) -> bool {
      use windows_sys::Win32::UI::WindowsAndMessaging as wm;
  
 +    // VI-Launcher's menu: the wheel is its list's, before the map's path and before the
@@ -183,10 +183,10 @@ index 171409c..80fa298 100644
 +        MENU_WHEEL.fetch_add(i32::from(((wparam >> 16) as u16) as i16), Ordering::Relaxed);
 +        return true;
 +    }
-     if !mnk_enabled() {
-         if CAPTURED.load(Ordering::Relaxed) {
-             set_capture(hwnd, false);
-@@ -2285,6 +2299,10 @@ pub fn handle_window_message(
+     reconcile_thread_cursor();
+ 
+     let target = hwnd as usize;
+@@ -2815,6 +2829,10 @@ pub fn handle_window_message(
              false
          }
          wm::WM_RBUTTONDOWN => {
@@ -194,23 +194,23 @@ index 171409c..80fa298 100644
 +            if crate::settings::is_open() {
 +                return false;
 +            }
-             MOUSE_BUTTONS.fetch_or(MB_RIGHT, Ordering::Relaxed);
-             false
-         }
-@@ -2357,7 +2375,7 @@ pub fn handle_window_message(
+             if owns_capture(target) {
+                 mouse_down(MB_RIGHT);
+             }
+@@ -2899,7 +2917,7 @@ pub fn handle_window_message(
              // F6 toggles cursor capture, F8 cycles vehicle camera auto-center when hooked,
              // and '[' / ']' adjust look sensitivity live.
              let is_repeat = (lparam & (1 << 30)) != 0;
 -            if wparam == 0x79 /* VK_F10 */ {
 +            if wparam == 0x79 /* VK_F10 */ || wparam == 0x70 /* VK_F1, VI-Launcher's menu key */ {
-                 if CAPTURED.load(Ordering::Relaxed) && !menu_open {
+                 if owns_capture(target) && !menu_open {
                      set_capture(hwnd, false);
                      MENU_CAPTURE.store(MENU_CAP_F10_PENDING, Ordering::Relaxed);
 diff --git a/crates/larp-hle/src/modules/lifecycle.rs b/crates/larp-hle/src/modules/lifecycle.rs
-index fb35896..4d95b3f 100644
+index 3de3cb52..3a3a3faf 100644
 --- a/crates/larp-hle/src/modules/lifecycle.rs
 +++ b/crates/larp-hle/src/modules/lifecycle.rs
-@@ -280,9 +280,48 @@ fn hook(hwnd: HWND) {
+@@ -284,9 +284,48 @@ fn hook(hwnd: HWND) {
          }
      }
      super::theme::apply(hwnd);
@@ -259,11 +259,29 @@ index fb35896..4d95b3f 100644
  /// Detaches the Windows IME from `hwnd` so CJK input methods (MS Pinyin,
  /// Sogou, etc.) never pop up candidate boxes or intercept WASD/Shift keys
  /// during gameplay. Opt out with `LARP_IME_DETACH=0`.
+diff --git a/crates/larp-hle/src/settings.rs b/crates/larp-hle/src/settings.rs
+index 1edd8c23..a09c51eb 100644
+--- a/crates/larp-hle/src/settings.rs
++++ b/crates/larp-hle/src/settings.rs
+@@ -1221,6 +1221,13 @@ pub unsafe fn applying(block: *mut u8) {
+             }
+         }
+     }
++    // VI-Launcher: the title's own values beside settings.ini, so the launcher's page shows
++    // "As in the game (High)" rather than a bare "As in the game". (No file without a folder: the tests.)
++    let known: Vec<String> = s.opts.iter().filter_map(|o| o.title.map(|v| format!("{} = {}", o.def.key, o.number(v)))).collect();
++    if !known.is_empty() && s.path.parent().is_some_and(|p| !p.as_os_str().is_empty()) {
++        let text = format!("; The game's own values, as larp read them at its last start (VI-Launcher reads them).\r\n{}\r\n", known.join("\r\n"));
++        let _ = std::fs::write(s.path.with_file_name("vi-title-values.ini"), text);
++    }
+     // The cap now in the block, ours or the title's: the frame clock's.
+     for o in s.opts.iter().filter(|o| o.def.key == "frame_rate") {
+         // SAFETY: the caller's block.
 diff --git a/crates/larp-hle/src/settings/extra.rs b/crates/larp-hle/src/settings/extra.rs
-index 26d215f..5b95bd9 100644
+index 1735d430..7065f56f 100644
 --- a/crates/larp-hle/src/settings/extra.rs
 +++ b/crates/larp-hle/src/settings/extra.rs
-@@ -344,12 +344,7 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
+@@ -377,12 +377,7 @@ pub(super) fn set(s: &mut State, i: usize, to: usize) {
          println!("settings       menu: {} -> {}", o.key, name(o.values[to].1));
          return;
      }
@@ -278,7 +296,7 @@ index 26d215f..5b95bd9 100644
          crate::modules::gameinput::set_dualsense_trigger_intensity(value);
          println!("settings       menu: ds_trigger_strength -> {}", name(o.values[to].1));
 diff --git a/crates/larp-hle/src/settings/look.rs b/crates/larp-hle/src/settings/look.rs
-index 4fba224..0fe10b5 100644
+index 3241650d..cb550a8a 100644
 --- a/crates/larp-hle/src/settings/look.rs
 +++ b/crates/larp-hle/src/settings/look.rs
 @@ -23,6 +23,9 @@ use crate::modules::gameinput::mouse;
@@ -291,7 +309,7 @@ index 4fba224..0fe10b5 100644
  /// Where the cursor is in the new look.
  #[derive(Default)]
  pub(super) struct Place {
-@@ -36,6 +39,10 @@ pub(super) struct Place {
+@@ -38,6 +41,10 @@ pub(super) struct Place {
      pub(super) choosing: Option<usize>,
      /// The last input came from a pad: its buttons are shown at the foot.
      pub(super) pad: bool,
@@ -302,7 +320,7 @@ index 4fba224..0fe10b5 100644
  }
  
  /// A row of a tab: an option (an index into the state's) or the menu's style.
-@@ -126,6 +133,86 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
+@@ -135,6 +142,87 @@ const LAYOUT: &[(&str, &[(&str, &[&str])])] = &[
      ),
  ];
  
@@ -380,6 +398,7 @@ index 4fba224..0fe10b5 100644
 +                "*see",
 +                "*export",
 +                "*import",
++                "*recommend",
 +                "*restart",
 +            ],
 +        )],
@@ -389,7 +408,7 @@ index 4fba224..0fe10b5 100644
  /// The untested options' tabs, by their keys.
  const UNTESTED_TABS: [&str; 4] = ["look.tab.quality", "look.tab.shadows", "look.tab.textures", "look.tab.water"];
  
-@@ -152,7 +239,8 @@ fn untested_tab(key: &str) -> usize {
+@@ -161,7 +249,8 @@ fn untested_tab(key: &str) -> usize {
  fn tabs(s: &State) -> Vec<Tab> {
      let find = |key: &str| s.opts.iter().position(|o| o.def.key == key);
      let mut placed = vec![false; s.opts.len()];
@@ -399,7 +418,7 @@ index 4fba224..0fe10b5 100644
          .iter()
          .map(|(name, sections)| Tab {
              name,
-@@ -164,7 +252,8 @@ fn tabs(s: &State) -> Vec<Tab> {
+@@ -173,7 +262,8 @@ fn tabs(s: &State) -> Vec<Tab> {
                          .iter()
                          .filter_map(|&k| {
                              if k == "*style" {
@@ -409,7 +428,7 @@ index 4fba224..0fe10b5 100644
                              }
                              if k == "*see" {
                                  return Some(Item::See);
-@@ -207,15 +296,24 @@ fn tabs(s: &State) -> Vec<Tab> {
+@@ -219,15 +309,24 @@ fn tabs(s: &State) -> Vec<Tab> {
          .filter(|&o| !placed[o] && s.opts[o].def.page == Page::Picture)
          .map(Item::Opt)
          .collect();
@@ -437,7 +456,7 @@ index 4fba224..0fe10b5 100644
      }
      for t in &mut tabs {
          t.sections.retain(|s| !s.items.is_empty());
-@@ -334,10 +432,70 @@ pub(super) fn act_on(s: &mut State, act: u32) {
+@@ -346,10 +445,70 @@ pub(super) fn act_on(s: &mut State, act: u32) {
          }
          return;
      }
@@ -510,7 +529,7 @@ index 4fba224..0fe10b5 100644
      } else if act & PREV_PAGE != 0 {
          s.menu.look.tab = (tab + n - 1) % n;
      } else if act & NEXT_PAGE != 0 {
-@@ -345,6 +503,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
+@@ -357,6 +516,7 @@ pub(super) fn act_on(s: &mut State, act: u32) {
      } else if act & RESET_ALL != 0 {
          s.menu.look.ask_reset = true;
      } else if act & CONFIRM != 0
@@ -518,7 +537,7 @@ index 4fba224..0fe10b5 100644
          && let Some((n, now)) = list.get(at).and_then(|i| values_of(s, i))
          && n > 2
      {
-@@ -491,6 +650,10 @@ struct View {
+@@ -543,6 +703,10 @@ struct View {
      foot_note: Option<String>,
      pad: bool,
      ask_reset: bool,
@@ -529,7 +548,7 @@ index 4fba224..0fe10b5 100644
      see: u8,
      /// The text's own scale (letters and button prompts, not the layout).
      text: f32,
-@@ -506,10 +669,30 @@ struct Words {
+@@ -558,10 +722,30 @@ struct Words {
      reset_text: String,
      yes: String,
      no: String,
@@ -561,7 +580,7 @@ index 4fba224..0fe10b5 100644
  }
  
  /// The sizes of the new look's text: kept value, message key, scale (as Darner's).
-@@ -555,7 +738,9 @@ fn view(s: &State) -> View {
+@@ -607,7 +791,9 @@ fn view(s: &mut State) -> View {
      let mut n = 0;
      let mut pending_any = false;
      for section in &tabs[tab].sections {
@@ -572,7 +591,7 @@ index 4fba224..0fe10b5 100644
          for item in &section.items {
              if n == at {
                  picked = lines.len();
-@@ -687,10 +872,10 @@ fn view(s: &State) -> View {
+@@ -746,10 +932,10 @@ fn view(s: &mut State) -> View {
                                  Some(i) if texts == ["off", "on"] => Control::Switch(i == 1),
                                  _ => Control::Choice,
                              };
@@ -585,7 +604,7 @@ index 4fba224..0fe10b5 100644
                              Line::Row { label, value, values, control, dim: unused(s, opt), pending }
                          }
                      }
-@@ -830,13 +1015,20 @@ fn view(s: &State) -> View {
+@@ -899,13 +1085,20 @@ fn view(s: &mut State) -> View {
                  _ => {
                      let when = opt.when(s.live);
                      let soon = matches!(when, When::Now | When::Reset);
@@ -608,7 +627,7 @@ index 4fba224..0fe10b5 100644
                  }
              }
              if opt.env.is_none() {
-@@ -851,9 +1043,47 @@ fn view(s: &State) -> View {
+@@ -920,9 +1113,47 @@ fn view(s: &mut State) -> View {
          }
          None => (String::new(), String::new(), Vec::new(), Vec::new()),
      };
@@ -657,8 +676,8 @@ index 4fba224..0fe10b5 100644
      let foot_note = match &s.menu.note {
          Some(note) => Some(note.clone()),
          None if pending_any => Some(t("look.pending_restart").to_owned()),
-@@ -861,7 +1091,7 @@ fn view(s: &State) -> View {
-     };
+@@ -933,7 +1164,7 @@ fn view(s: &mut State) -> View {
+     s.menu.look.scroll[tab] = layout.scroll;
      View {
          chinese,
 -        title: t("look.title").to_owned(),
@@ -666,7 +685,7 @@ index 4fba224..0fe10b5 100644
          tabs: tabs.iter().map(|t_| upper(t(t_.name), chinese)).collect(),
          tab,
          lines,
-@@ -874,6 +1104,8 @@ fn view(s: &State) -> View {
+@@ -947,6 +1178,8 @@ fn view(s: &mut State) -> View {
          foot_note,
          pad: s.menu.look.pad,
          ask_reset: s.menu.look.ask_reset,
@@ -675,7 +694,7 @@ index 4fba224..0fe10b5 100644
          see: menu::see(s),
          text: text_size(s).2,
          words: Words {
-@@ -889,10 +1121,28 @@ fn view(s: &State) -> View {
+@@ -962,10 +1195,28 @@ fn view(s: &mut State) -> View {
              reset_text: t("look.reset.text").to_owned(),
              yes: upper(t("look.reset.yes"), chinese),
              no: upper(t("look.reset.no"), chinese),
@@ -704,7 +723,7 @@ index 4fba224..0fe10b5 100644
  fn opt_of<'a>(s: &'a State, key: &str) -> Option<&'a super::Opt> {
      s.opts.iter().find(|o| o.def.key == key)
  }
-@@ -960,6 +1210,26 @@ fn with_size(s: &State, opt: &super::Opt, pick: Option<usize>, text: String) ->
+@@ -1033,6 +1284,26 @@ fn with_size(s: &State, opt: &super::Opt, pick: Option<usize>, text: String) ->
      }
  }
  
@@ -730,8 +749,8 @@ index 4fba224..0fe10b5 100644
 +
  /// Shows the menu as it stands in the new look, from the next present on.
  /// False if it cannot be (the caller shows the classic panel).
- pub(super) fn show(s: &State) -> bool {
-@@ -967,6 +1237,12 @@ pub(super) fn show(s: &State) -> bool {
+ pub(super) fn show(s: &mut State) -> bool {
+@@ -1040,6 +1311,12 @@ pub(super) fn show(s: &mut State) -> bool {
          return false;
      }
      let v = view(s);
@@ -744,7 +763,7 @@ index 4fba224..0fe10b5 100644
      // A first painting here, small, tells whether GDI paints at all.
      if paint(&v, 320, 180).is_none() {
          return false;
-@@ -1146,14 +1422,25 @@ impl Canvas {
+@@ -1219,14 +1496,25 @@ impl Canvas {
          size.cx as f32
      }
  
@@ -773,7 +792,7 @@ index 4fba224..0fe10b5 100644
              SetTextColor(self.dc, u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16);
              TextOutW(self.dc, x.round() as i32, top.round() as i32, wide.as_ptr(), wide.len() as i32);
          }
-@@ -1788,6 +2075,8 @@ mod tests {
+@@ -1873,6 +2161,8 @@ mod tests {
              foot_note: Some("pending".into()),
              pad: false,
              ask_reset,
@@ -782,7 +801,7 @@ index 4fba224..0fe10b5 100644
              see: 20,
              text: 1.0,
              words: Words {
-@@ -1797,10 +2086,101 @@ mod tests {
+@@ -1882,12 +2172,107 @@ mod tests {
                  reset_text: "text".into(),
                  yes: "YES".into(),
                  no: "NO".into(),
@@ -874,7 +893,7 @@ index 4fba224..0fe10b5 100644
 +        s.menu.look.tab = tab;
 +        s.menu.look.row = vec![0; tabs.len()];
 +        s.menu.look.row[tab] = row;
-+        let v = view(&s);
++        let v = view(&mut s);
 +        let Line::Row { label, value, .. } = &v.lines[v.picked] else { panic!("a row") };
 +        assert_eq!(label, "Input from the launcher");
 +        assert_eq!(value, "Both, said the launcher");
@@ -882,9 +901,15 @@ index 4fba224..0fe10b5 100644
 +    }
 +
      #[test]
-     fn paints() {
-         for ask in [false, true] {
-@@ -1826,3 +2206,559 @@ mod tests {
+     fn moving_up_from_the_bottom_moves_the_highlight_inside_the_list() {
++        // The classic list's model (Up wraps to the last row); VI's stops at the tabs instead.
++        if vi_look() {
++            return;
++        }
+         use crate::settings::{Opt, SETTINGS, file};
+         let mut state = State {
+             path: Default::default(),
+@@ -1962,3 +2347,560 @@ mod tests {
          std::fs::write(path, ppm).unwrap();
      }
  }
@@ -1439,6 +1464,7 @@ index 4fba224..0fe10b5 100644
 +            Item::Restart => Some(("restart".to_owned(), Vec::new(), 0)),
 +            Item::Export => Some(("export".to_owned(), Vec::new(), 0)),
 +            Item::Import => Some(("import".to_owned(), Vec::new(), 0)),
++            Item::Recommend => Some(("recommend".to_owned(), Vec::new(), 0)),
 +            Item::Text => Some(("text".to_owned(), Vec::new(), 0)),
 +            Item::Style => None,
 +        }
@@ -1446,10 +1472,10 @@ index 4fba224..0fe10b5 100644
 +}
 diff --git a/crates/larp-hle/src/settings/look/vi.rs b/crates/larp-hle/src/settings/look/vi.rs
 new file mode 100644
-index 0000000..6f09781
+index 00000000..80ef1382
 --- /dev/null
 +++ b/crates/larp-hle/src/settings/look/vi.rs
-@@ -0,0 +1,799 @@
+@@ -0,0 +1,801 @@
 +//! VI-Launcher's look of the settings menu, as its F1 menu on Darner draws it:
 +//! a card at the right of the picture (the game stays in sight at its left),
 +//! a heading with the launcher's badge, the tabs as pills, each setting a
@@ -2149,7 +2175,9 @@ index 0000000..6f09781
 +        } else {
 +            (vec!["Display", "Controls", "HUD and stats", "Memory", "Upscaling", "Frames"], vec![Line::Heading("Upscaler".into()), row("Upscaler", "DLSS", &["a", "b"], Control::Choice)])
 +        };
++        let layout = super::super::ListLayout::new(&lines, picked, 0.0);
 +        View {
++            layout,
 +            chinese: false,
 +            title: if ru { "Настройки" } else { "Settings" }.into(),
 +            tabs: tabs.iter().map(|t| t.to_string()).collect(),
@@ -2250,7 +2278,7 @@ index 0000000..6f09781
 +    }
 +}
 diff --git a/crates/larp-hle/src/settings/menu.rs b/crates/larp-hle/src/settings/menu.rs
-index 14b7db3..32ae574 100644
+index 1ae603d7..3de93785 100644
 --- a/crates/larp-hle/src/settings/menu.rs
 +++ b/crates/larp-hle/src/settings/menu.rs
 @@ -12,7 +12,7 @@ use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
@@ -2262,7 +2290,7 @@ index 14b7db3..32ae574 100644
  
  /// The menu's actions, as bits of what is held.
  pub const UP: u32 = 1;
-@@ -209,6 +209,10 @@ pub(super) fn set_value(s: &mut State, key: &str, to: Option<&str>) {
+@@ -216,6 +216,10 @@ pub(super) fn set_value(s: &mut State, key: &str, to: Option<&str>) {
  
  /// Whether the classic panel is shown: it is unless the menu file asks for the new look.
  pub(super) fn classic(s: &State) -> bool {
@@ -2273,7 +2301,7 @@ index 14b7db3..32ae574 100644
      value(s, "style").as_deref() != Some("new")
  }
  
-@@ -415,9 +419,9 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
+@@ -424,9 +428,9 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
                  raw_vks
                      .iter()
                      .copied()
@@ -2285,16 +2313,16 @@ index 14b7db3..32ae574 100644
          if let Some(vk) = key_vk {
              s.menu.rebind = None;
              mouse::set_capturing_rebind(false);
-@@ -539,6 +543,8 @@ pub fn input_with_state(held: u32, pad_buttons: u32, raw_vks: &[u8]) -> bool {
- pub(super) fn close(s: &mut State) {
+@@ -563,6 +567,8 @@ pub(super) fn close(s: &mut State) {
      s.menu.open = false;
+     s.menu.review = None;
      s.menu.look.choosing = None;
 +    s.menu.look.tabs_focus = false;
 +    s.menu.look.button = None;
      super::set_menu_open(false);
      s.menu.edit = None;
      s.menu.rebind = None;
-@@ -553,7 +559,16 @@ pub(super) fn close(s: &mut State) {
+@@ -577,7 +583,16 @@ pub(super) fn close(s: &mut State) {
          &s.menu.last_vks,
          Instant::now(),
      ));
@@ -2307,12 +2335,12 @@ index 14b7db3..32ae574 100644
 +}
 +
 +/// The menu as it stands, shown from the next present (the mouse's changes in VI's look).
-+pub(super) fn show_now(s: &State) {
++pub(super) fn show_now(s: &mut State) {
 +    show(s);
  }
  
  fn keep_cursor_in_view(s: &mut State) {
-@@ -883,32 +898,12 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
+@@ -914,32 +929,12 @@ pub(super) fn change(s: &mut State, o: usize, to: Pick) {
          Ok(()) => format!("written to {}", s.path.display()),
          Err(e) => format!("not written to {} ({e})", s.path.display()),
      };
@@ -2351,10 +2379,10 @@ index 14b7db3..32ae574 100644
          was,
          opt.text(to)
 diff --git a/locales/en.json b/locales/en.json
-index 3df817a..fcc9679 100644
+index f86b9501..78bcb112 100644
 --- a/locales/en.json
 +++ b/locales/en.json
-@@ -152,12 +152,12 @@
+@@ -156,12 +156,12 @@
          "look.start.panel_opacity.label": "Panel background",
          "look.start.panel_scale.about": "How large the panels and their letters are. The medium panel at 100 % is as tall as the screen takes; less makes it smaller. Applied at once.",
          "look.start.panel_scale.label": "Panels size",
@@ -2370,7 +2398,7 @@ index 3df817a..fcc9679 100644
          "look.start.prompts.about": "Which buttons the game shows: chosen by the controller connected (auto), Xbox, PlayStation or keyboard keys.",
          "look.start.prompts.label": "Button icons",
          "look.start.sensitivity.about": "How far the camera turns for the mouse’s movement (1 is the layer’s default).",
-@@ -375,7 +375,7 @@
+@@ -439,7 +439,7 @@
          "setting.taa.label": "Temporal anti-aliasing",
          "setting.tessellation.about": "Tessellation level.",
          "setting.tessellation.label": "Tessellation",
@@ -2379,7 +2407,7 @@ index 3df817a..fcc9679 100644
          "setting.texture_detail.label": "Texture detail",
          "setting.texture_distance_all.about": "Texture detail distance scale, all textures.",
          "setting.texture_distance_all.label": "Texture distance, all",
-@@ -493,6 +493,15 @@
+@@ -561,6 +561,15 @@
          "status.taken_next_start": "Taken at the next start.",
          "status.texture_drop_inactive": "not in effect: the title's band choice is not the layer's on this build",
          "status.upscaler_missing": "{0} not there: {1}.",
@@ -2397,10 +2425,10 @@ index 3df817a..fcc9679 100644
      }
  }
 diff --git a/locales/ru.json b/locales/ru.json
-index 518469c..335eb53 100644
+index d68dffc4..fd435477 100644
 --- a/locales/ru.json
 +++ b/locales/ru.json
-@@ -1,14 +1,19 @@
+@@ -1,13 +1,18 @@
  {
    "tag": "ru",
    "name": "Русский",
@@ -2412,21 +2440,17 @@ index 518469c..335eb53 100644
 +    "ru-UA"
 +  ],
    "messages": {
--    "advisor.nv_heap_fix": "[советник] Исправьте 1 раз в PowerShell от администратора: larp.exe nv-profile --mb 2048",
+     "advisor.nv_heap_fix": "[советник] Исправьте 1 раз в PowerShell от администратора: {0}",
 -    "advisor.nv_heap_warn": "[советник] Shader heap NVIDIA стоит на 512 МиБ по умолчанию (может вызвать вылет 0x887A0005 Device Lost).",
 -    "advisor.ram_below_rated": "[советник] ОЗУ работает на {0} МТ/с (номинал {1} МТ/с — похоже, в BIOS выключен XMP/EXPO).",
--    "controls.about.keyboard_driving": "Если включено, W/S управляют газом и тормозом в машинах, лодках и мотоциклах. Требуется перезапуск игры.",
--    "controls.keyboard_driving.label": "Вождение с клавиатуры",
--    "controls.saved.keyboard_driving": "Вождение с клавиатуры -> {0} (сохранено в {1}; нужен перезапуск).",
-+    "advisor.nv_heap_fix": "[советник] Исправить один раз из PowerShell от имени администратора: larp.exe nv-profile --mb 2048",
 +    "advisor.nv_heap_warn": "[советник] Куча шейдеров NVIDIA на стандартных 512 МиБ (бывают вылеты 0x887A0005 Device Lost).",
 +    "advisor.ram_below_rated": "[советник] Память работает на {0} МТ/с (рассчитана на {1} МТ/с — похоже, XMP/EXPO в BIOS выключен).",
-+    "controls.about.keyboard_driving": "W и S — газ и тормоз в машинах, лодках и на мотоциклах. Нужен перезапуск игры.",
+     "controls.about.keyboard_driving": "Если включено, W/S управляют газом и тормозом в машинах, лодках и мотоциклах.",
+-    "controls.keyboard_driving.label": "Вождение с клавиатуры",
 +    "controls.keyboard_driving.label": "Езда с клавиатуры",
-+    "controls.saved.keyboard_driving": "Езда с клавиатуры -> {0} (сохранено в {1}; нужен перезапуск).",
+     "controls.saved.keyboard_driving": "Вождение с клавиатуры -> {0} (сохранено в {1}).",
      "look.color.black": "Чёрный",
      "look.color.brown": "Коричневый",
-     "look.color.forest": "Лесной зелёный",
 @@ -19,35 +24,35 @@
      "look.color.plum": "Сливовый",
      "look.color.violet": "Фиолетовый",
@@ -2480,7 +2504,7 @@ index 518469c..335eb53 100644
      "look.heap.unknown": "Не прочитано: драйвер NVIDIA не ответил.",
      "look.intensity.medium": "Средняя",
      "look.intensity.strong": "Сильная",
-@@ -58,53 +63,53 @@
+@@ -58,57 +63,57 @@
      "look.lightbar.magenta": "Пурпурный",
      "look.lightbar.red": "Красный",
      "look.lightbar.white": "Белый",
@@ -2531,7 +2555,10 @@ index 518469c..335eb53 100644
      "look.section.compat": "Моды совместимости",
 -    "look.section.detail": "Детализация",
 +    "look.section.detail": "Детали",
+     "look.section.effects": "Экранные эффекты",
+     "look.section.fov": "Угол обзора",
      "look.section.generation": "Генерация кадров",
+     "look.section.hdr": "HDR",
 -    "look.section.image": "Изображение",
 -    "look.section.indicators": "Индикаторы на экране",
 +    "look.section.image": "Картинка",
@@ -2552,12 +2579,13 @@ index 518469c..335eb53 100644
 +    "look.section.untested": "Не проверено: игра их читает, но как они действуют здесь — неизвестно",
      "look.section.upscaler": "Апскейлер",
      "look.section.vehicle": "Транспорт",
+     "look.section.weather": "Погода",
 -    "look.see.about": "Насколько сильно игра просвечивает через фон меню. Текст и элементы управления остаются чёткими.",
 +    "look.see.about": "Насколько игра видна сквозь фон меню. Текст и элементы остаются непрозрачными.",
      "look.see.label": "Прозрачность фона меню",
      "look.share.effect": "Большинство настроек применяются сразу; те, которым нужен перезапуск, будут перечислены после импорта.",
      "look.share.export.about": "Сохраняет все настройки F10 в файл {0} рядом с settings.ini и открывает его в Проводнике для обмена. Папки, пути и параметры конкретного ПК не включаются.",
-@@ -113,13 +118,13 @@
+@@ -117,13 +122,13 @@
      "look.share.import.about": "Читает и применяет экспортированный .ini из диалога Windows. Неизвестные ключи игнорируются; некорректные значения, папки и пути пропускаются.",
      "look.share.import.label": "Импорт настроек",
      "look.share.import.value": "Выбрать файл...",
@@ -2576,7 +2604,7 @@ index 518469c..335eb53 100644
      "look.start.display_mode.label": "Режим окна",
      "look.start.ds_haptics.about": "Направляет субмикс PadHaptics игры на USB-вибромоторы DualSense (каналы 3–4; встроенный динамик остаётся без звука). Переключается на лету при активных хуках.",
      "look.start.ds_haptics.label": "USB-тактильная отдача DualSense",
-@@ -127,19 +132,19 @@
+@@ -131,19 +136,19 @@
      "look.start.ds_lightbar.label": "Световая панель DualSense",
      "look.start.ds_trigger_strength.about": "Регулировка силы адаптивных курков DualSense на лету (Сильная, Средняя, Слабая или Выкл), как в настройке интенсивности эффекта триггера на консоли.",
      "look.start.ds_trigger_strength.label": "Сила курков DualSense",
@@ -2606,7 +2634,7 @@ index 518469c..335eb53 100644
      "look.start.mfg_unlocker.label": "MFG Unlocker",
      "look.start.panel_color.about": "Цвет фона панелей производительности. Применяется сразу.",
      "look.start.panel_color.label": "Цвет панели",
-@@ -149,24 +154,24 @@
+@@ -153,24 +158,24 @@
      "look.start.panel_opacity.label": "Фон панели",
      "look.start.panel_scale.about": "Размер панелей и шрифта. При 100 % средняя панель занимает высоту экрана; меньшее значение уменьшает её. Применяется сразу.",
      "look.start.panel_scale.label": "Размер панелей",
@@ -2644,7 +2672,7 @@ index 518469c..335eb53 100644
      "look.tab.controls": "Управление",
      "look.tab.display": "Экран",
      "look.tab.frames": "Кадры",
-@@ -177,202 +182,202 @@
+@@ -181,78 +186,78 @@
      "look.tab.textures": "Текстуры",
      "look.tab.upscaling": "Апскейл",
      "look.tab.water": "Вода и объём",
@@ -2664,8 +2692,9 @@ index 518469c..335eb53 100644
      "menu.choice.auto": "авто",
      "menu.choice.balanced": "баланс",
 -    "menu.choice.boost": "ускорение",
--    "menu.choice.full": "полные",
 +    "menu.choice.boost": "вкл + boost",
+     "menu.choice.custom": "пользовательское",
+-    "menu.choice.full": "полные",
 +    "menu.choice.full": "полная",
      "menu.choice.high": "высокое",
      "menu.choice.low": "низкое",
@@ -2677,6 +2706,7 @@ index 518469c..335eb53 100644
 -    "menu.choice.performance": "производ.",
 +    "menu.choice.performance": "производительность",
      "menu.choice.quality": "качество",
+     "menu.choice.special": "особое",
      "menu.choice.ultra": "ультра",
 -    "menu.choice.ultra_performance": "ультра произв.",
 -    "menu.choice.ultra_quality": "ультра кач.",
@@ -2759,12 +2789,19 @@ index 518469c..335eb53 100644
 -    "pool.streamed": "стрим. текстуры",
 -    "pool.textures": "объекты текстур",
 -    "pool.upload": "загрузка, staging",
--    "setting.alpha_transmission.about": "Качество прохождения света через тонкие поверхности (листва, ткань).",
--    "setting.alpha_transmission.label": "Свет через листву/ткань",
--    "setting.async_compute_enabled.about": "Разрешает игре выполнять задачи в очереди асинхронных вычислений.",
 +    "pool.streamed": "подгружаемые текстуры",
 +    "pool.textures": "текстуры",
 +    "pool.upload": "загрузка",
+     "recommend.advice": "Советы (larp это сам не меняет):",
+     "recommend.advice.amd_menus": "If the pause menu, map or phone close by themselves, set the VRAM limit to default and the stream budget to 3000.",
+     "recommend.advice.arc_a": "Intel Arc A-series cards lack a D3D12 feature larp needs and cannot start the game.",
+@@ -291,32 +296,32 @@
+     "recommend.why.stream_default": "Left alone, larp sizes the stream budget for this card. A budget above its share fills the card and the frame rate collapses; one too low starves texture streaming.",
+     "recommend.why.tex_1": "One level down takes about three quarters off the nearest textures' memory, so an 8 GB card does not fill over a long session.",
+     "recommend.why.tex_2": "A card with 6 GB or less fills quickly: two levels down keeps the textures in its memory.",
+-    "setting.alpha_transmission.about": "Качество прохождения света через тонкие поверхности (листва, ткань).",
+-    "setting.alpha_transmission.label": "Свет через листву/ткань",
+-    "setting.async_compute_enabled.about": "Разрешает игре выполнять задачи в очереди асинхронных вычислений.",
 +    "setting.alpha_transmission.about": "Качество света сквозь тонкие поверхности (листья, ткань).",
 +    "setting.alpha_transmission.label": "Свет сквозь тонкое",
 +    "setting.async_compute_enabled.about": "Разрешает игре асинхронную очередь вычислений.",
@@ -2799,11 +2836,20 @@ index 518469c..335eb53 100644
 +    "setting.directional_shadow_quality.label": "Тени от солнца",
 +    "setting.exposure.about": "Сдвиг яркости готовой картинки в EV (от -2 до +2). Действует сразу, без перезапуска.",
      "setting.exposure.label": "Экспозиция (EV)",
+     "setting.film_grain.about": "Экспериментально: шум, который игра накладывает на изображение. «Выкл» убирает его. В игре пока не проверено. Только версия игры 1.0.2.1.",
+     "setting.film_grain.label": "Зернистость плёнки",
 -    "setting.first_person.about": "Вид от первого лица пешком и в авто (встроен в игру, но без штатной кнопки). Также переключается по F7. Только билд 1.0.2.1.",
 -    "setting.first_person.label": "Вид от 1-го лица",
--    "setting.frame_generation.about": "Дополнительные кадры между реальными: от 1 до 5 на каждый кадр (от 2x до 6x; FSR и DittoSR делают 1). Требует DLSS, FSR или DittoSR.",
 +    "setting.first_person.about": "Вид глазами персонажа, пешком и за рулём. F7 тоже переключает. Только сборка игры 1.0.2.1.",
 +    "setting.first_person.label": "Вид от первого лица",
+     "setting.fov_first_on_foot.about": "Ширина вида от первого лица пешком, в градусах по горизонтали при 16:9. По умолчанию — как в игре. Только версия 1.0.2.1. Число точно для обычного вида игры; где её камера шире или уже, таким будет и результат.",
+     "setting.fov_first_on_foot.label": "Обзор: от первого лица, пешком",
+     "setting.fov_first_vehicle.about": "Ширина вида от первого лица в транспорте, в градусах по горизонтали при 16:9. По умолчанию — как в игре. Только версия 1.0.2.1. Число точно для обычного вида игры; где её камера шире или уже, таким будет и результат.",
+@@ -325,25 +330,25 @@
+     "setting.fov_third_on_foot.label": "Обзор: от третьего лица, пешком",
+     "setting.fov_third_vehicle.about": "Ширина вида позади вашего транспорта, в градусах по горизонтали при 16:9. По умолчанию — как в игре. Только версия 1.0.2.1. Число точно для обычного вида игры; где её камера шире или уже, таким будет и результат.",
+     "setting.fov_third_vehicle.label": "Обзор: от третьего лица, транспорт",
+-    "setting.frame_generation.about": "Дополнительные кадры между реальными: от 1 до 5 на каждый кадр (от 2x до 6x; FSR и DittoSR делают 1). Требует DLSS, FSR или DittoSR.",
 +    "setting.frame_generation.about": "Сколько кадров достраивается между кадрами игры: от одного до пяти (2x–6x; FSR и DittoSR — один). Нужен апскейл DLSS, FSR или DittoSR.",
      "setting.frame_generation.label": "Генерация кадров",
 -    "setting.frame_generator.about": "Чем генерировать кадры: NVIDIA DLSS FG, AMD FSR, MVFG (встроенный, любая карта, до 6x) или DittoSR (frame_gen=1 в ini). Работает с любым апскейлером.",
@@ -2837,6 +2883,12 @@ index 518469c..335eb53 100644
 +    "setting.hair_gpu_memory_budget.label": "Память на волосы",
 +    "setting.hair_simulation_quality.about": "Качество симуляции волос.",
      "setting.hair_simulation_quality.label": "Симуляция волос",
+     "setting.hdr.about": "Изображение в HDR10 на дисплее, который Windows держит в режиме HDR; игра тогда строит собственное HDR-изображение. «Выкл» — изображение SDR.",
+     "setting.hdr.label": "Вывод HDR10",
+@@ -351,92 +356,92 @@
+     "setting.hdr_paper_white.label": "Опорный белый HDR (нит)",
+     "setting.hdr_peak_nits.about": "Пиковая яркость дисплея, сообщаемая игре; на неё рассчитано её тональное отображение HDR. По умолчанию — значение, которое сообщает дисплей.",
+     "setting.hdr_peak_nits.label": "Пиковая яркость HDR (нит)",
 -    "setting.hud_placement.about": "Экспериментальное расположение радара на нативном ультравайд-выводе.",
 -    "setting.hud_placement.label": "Позиция HUD",
 -    "setting.hud_scale.about": "Экспериментальный размер радара (привязан к левому нижнему углу).",
@@ -2845,13 +2897,6 @@ index 518469c..335eb53 100644
 -    "setting.imposter_quality.label": "Качество импостеров",
 -    "setting.language.about": "Язык интерфейса меню, оверлея производительности и советника. Применяется сразу.",
 -    "setting.language.label": "Язык / Language",
--    "setting.lens_flares_screen_res_div_exponent.about": "Разрешение бликов линз как деление экрана на степень двойки.",
--    "setting.lens_flares_screen_res_div_exponent.label": "Разрешение бликов линз",
--    "setting.lighting_quality.about": "Общее качество освещения.",
--    "setting.lighting_quality.label": "Качество освещения",
--    "setting.local_shadow_quality.about": "Качество теней от локальных источников света.",
--    "setting.local_shadow_quality.label": "Локальные тени",
--    "setting.map_msaa.about": "Сглаживание MSAA на карте мира.",
 +    "setting.hud_placement.about": "Положение радара на ультрашироком экране (экспериментально).",
 +    "setting.hud_placement.label": "Положение радара",
 +    "setting.hud_scale.about": "Размер радара, привязан к левому нижнему углу (экспериментально).",
@@ -2860,6 +2905,15 @@ index 518469c..335eb53 100644
 +    "setting.imposter_quality.label": "Дальние замены",
 +    "setting.language.about": "Язык меню, панели производительности и советника. Действует сразу.",
 +    "setting.language.label": "Язык",
+     "setting.lens_flares.about": "Экспериментально: блики, которые яркие огни и солнце оставляют на объективе. «Выкл» убирает их. В игре пока не проверено. Только версия игры 1.0.2.1.",
+     "setting.lens_flares.label": "Блики объектива",
+-    "setting.lens_flares_screen_res_div_exponent.about": "Разрешение бликов линз как деление экрана на степень двойки.",
+-    "setting.lens_flares_screen_res_div_exponent.label": "Разрешение бликов линз",
+-    "setting.lighting_quality.about": "Общее качество освещения.",
+-    "setting.lighting_quality.label": "Качество освещения",
+-    "setting.local_shadow_quality.about": "Качество теней от локальных источников света.",
+-    "setting.local_shadow_quality.label": "Локальные тени",
+-    "setting.map_msaa.about": "Сглаживание MSAA на карте мира.",
 +    "setting.lens_flares_screen_res_div_exponent.about": "Разрешение бликов объектива, делением экрана в степенях двойки.",
 +    "setting.lens_flares_screen_res_div_exponent.label": "Разрешение бликов",
 +    "setting.lighting_quality.about": "Качество освещения.",
@@ -2950,9 +3004,20 @@ index 518469c..335eb53 100644
 -    "setting.small_cull_threshold.label": "Отсечение мелочей",
 -    "setting.ssro_sample_count.about": "Число сэмплов экранных отражений и затенения (SSRO).",
 -    "setting.ssro_sample_count.label": "Сэмплы SSRO",
++    "setting.sharpen_intensity.about": "Вторая сила резкости; кто её читает, не найдено.",
++    "setting.sharpen_intensity.label": "Сила резкости (доп.)",
++    "setting.small_cull_threshold.about": "Размер, меньше которого мелкие объекты не рисуются.",
++    "setting.small_cull_threshold.label": "Отсечение мелкого",
++    "setting.ssro_sample_count.about": "Сэмплы экранных отражений и затенения.",
++    "setting.ssro_sample_count.label": "Экранные сэмплы",
+     "setting.start_reason.hud_reset": "экспериментальный сброс кадра HUD недоступен",
 -    "setting.start_reason.no_update_hook": "нет хука обновления менеджера настроек",
 -    "setting.start_reason.no_upscaler_or_reset": "нет DLSS/FSR или нет хука сброса кадра",
 -    "setting.start_reason.resolution": "игра создаёт окно и буферы этого размера 1 раз при запуске",
++    "setting.start_reason.no_update_hook": "нет перехвата обновления менеджера настроек",
++    "setting.start_reason.no_upscaler_or_reset": "нет ни DLSS, ни FSR, или нет перехвата сброса кадра игры",
++    "setting.start_reason.resolution": "игра создаёт окно и буферы этого размера один раз, при запуске",
+     "setting.start_reason.upload_buffers": "буферы загрузки GPU хоста выбираются 1 раз при инициализации устройства",
 -    "setting.subsurface_scatter_quality.about": "Качество подповерхностного рассеивания (кожа и др.).",
 -    "setting.subsurface_scatter_quality.label": "Рассеивание кожи (SSS)",
 -    "setting.sync_interval.about": "Интервал вертикальной синхронизации; ограничивает FPS только при лимите FPS = 0.",
@@ -2960,15 +3025,6 @@ index 518469c..335eb53 100644
 -    "setting.taa.about": "Временное сглаживание TAA самой игры: 0 — выкл, выше 0 — вкл (по умолчанию 1).",
 -    "setting.taa.label": "Сглаживание TAA",
 -    "setting.tessellation.about": "Уровень тесселяции геометрии.",
-+    "setting.sharpen_intensity.about": "Вторая сила резкости; кто её читает, не найдено.",
-+    "setting.sharpen_intensity.label": "Сила резкости (доп.)",
-+    "setting.small_cull_threshold.about": "Размер, меньше которого мелкие объекты не рисуются.",
-+    "setting.small_cull_threshold.label": "Отсечение мелкого",
-+    "setting.ssro_sample_count.about": "Сэмплы экранных отражений и затенения.",
-+    "setting.ssro_sample_count.label": "Экранные сэмплы",
-+    "setting.start_reason.no_update_hook": "нет перехвата обновления менеджера настроек",
-+    "setting.start_reason.no_upscaler_or_reset": "нет ни DLSS, ни FSR, или нет перехвата сброса кадра игры",
-+    "setting.start_reason.resolution": "игра создаёт окно и буферы этого размера один раз, при запуске",
 +    "setting.subsurface_scatter_quality.about": "Качество подповерхностного рассеивания (кожа и похожее).",
 +    "setting.subsurface_scatter_quality.label": "Подповерхностное рассеивание",
 +    "setting.sync_interval.about": "Сколько обновлений экрана на кадр; задаёт частоту кадров, только когда ограничение кадров 0.",
@@ -2982,7 +3038,7 @@ index 518469c..335eb53 100644
      "setting.texture_detail.label": "Детализация текстур",
      "setting.texture_distance_all.about": "Масштаб дальности детализации всех текстур.",
      "setting.texture_distance_all.label": "Дальн. текстур: общая",
-@@ -402,58 +407,58 @@
+@@ -466,62 +471,62 @@
      "setting.texture_distance_objects.label": "Дальн. текстур: объекты",
      "setting.texture_level_bias.about": "Ручной сдвиг чёткости текстур (ниже 0 — резче, выше 0 — мягче).",
      "setting.texture_level_bias.label": "Сдвиг MIP текстур",
@@ -3029,6 +3085,8 @@ index 518469c..335eb53 100644
 +    "setting.vehicle_lod_bias.label": "Детализация машин",
      "setting.vehicle_texture_limit.about": "Максимальное качество текстур транспорта.",
      "setting.vehicle_texture_limit.label": "Текстуры транспорта",
+     "setting.vignette.about": "Затемнённые углы и края изображения, в том числе при прицеливании и быстрой езде. «Выкл.» убирает их. Только версия 1.0.2.1.",
+     "setting.vignette.label": "Виньетирование",
 -    "setting.volumetrics_lighting_quality.about": "Качество освещения объёмных эффектов (туман, облака).",
 -    "setting.volumetrics_lighting_quality.label": "Освещение объёма",
 -    "setting.volumetrics_raymarch_resolution_unclamped.about": "Полное (неурезанное) разрешение ray marching для объёмного тумана и облаков.",
@@ -3071,6 +3129,8 @@ index 518469c..335eb53 100644
      "setting.water_tessellation_quality.label": "Тесселяция воды",
      "setting.weapon_texture_limit.about": "Максимальное качество текстур оружия.",
      "setting.weapon_texture_limit.label": "Текстуры оружия",
+     "setting.weather_fix.about": "Экспериментально: исправляет застрявшую погоду в игре: истёкшие удержания погоды, блокировки погоды, оставленные скриптами, и время года достигнутой главы сюжета. Погода по-прежнему меняется медленно, по расписанию самой игры. Только версия игры 1.0.2.1.",
+     "setting.weather_fix.label": "Исправление погоды",
 -    "setting.world_height_shadow_quality.about": "Качество теней по карте высот мира.",
 -    "setting.world_height_shadow_quality.label": "Тени карты высот",
 +    "setting.world_height_shadow_quality.about": "Качество теней от карты высот мира.",
@@ -3078,7 +3138,7 @@ index 518469c..335eb53 100644
      "share.cancelled": "Импорт отменён.",
      "share.choose": "Выберите экспортированный .ini в диалоге Windows (может понадобиться мышь).",
      "share.dialog_busy": "Диалог выбора файла уже открыт.",
-@@ -463,33 +468,42 @@
+@@ -531,33 +536,42 @@
      "share.import_failed": "Не импортировано: {0}",
      "share.imported": "Импорт: применено {0}, пропущено {1}, проигнорировано {2}.",
      "share.restart": "Часть настроек требует перезапуска.",

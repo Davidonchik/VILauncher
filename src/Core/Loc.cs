@@ -111,7 +111,7 @@ namespace VILauncher.Core
             ["CnfPipesReady"] = ("{0} конвейеров готово", "{0} pipelines ready"),
             ["MissingCnf"] = ("CNF ещё не установлен — нажмите «Установить».", "CNF is not installed yet: press Install."),
             ["CnfGameRunning"] = ("Сначала закройте игру: larp.exe ещё работает.", "Close the game first: larp.exe is still running."),
-            ["GameInfoCnf"] = ("Настройки CNF (larp): то же, что меню F10 в игре, плюс запуск и управление. Пишутся в его файлы settings.ini, options.ini и controls.ini.", "CNF (larp) settings: the same as the game's F10 menu, plus starting and controls. Written to its settings.ini, options.ini and controls.ini."),
+            ["GameInfoCnf"] = ("Настройки CNF (larp): те же, что в меню F1 в игре, по тем же вкладкам. Изменения во время игры заработают после «Сохранить и перезапустить».", "CNF (larp) settings: the same as the F1 menu in the game, on the same tabs. Changes made while playing work after Save and restart."),
             ["RowEngine"] = ("Движок игры", "Game engine"),
             ["DescEngine"] = ("CNF (larp) — быстрее, ставится готовым из его выпусков. Darner — собирается здесь с нашим интерфейсом. У каждого свои настройки и сохранения.", "CNF (larp): faster, installed ready-made from its releases. Darner: built here with our interface. Each has its own settings and saves."),
             ["EngineNow"] = ("Движок: {0}", "Engine: {0}"),

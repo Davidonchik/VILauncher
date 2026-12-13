@@ -505,12 +505,34 @@
                             <TextBlock Text="{c:L TabGame}" Style="{StaticResource PageTitle}"/>
                         </DockPanel>
                         <TextBlock x:Name="GameInfoText" Text="{c:L GameInfo}" TextWrapping="Wrap" FontFamily="{StaticResource TextFont}" FontSize="14" Foreground="{StaticResource TextMute}" Margin="2,2,0,20"/>
-                        <ItemsControl ItemsSource="{Binding GameTabs}" Focusable="False">
+                        <!-- the tabs, as the F1 menu has them: one card at a time -->
+                        <Border Style="{StaticResource SegBox}" Margin="0,0,0,18">
+                            <Grid x:Name="GameTabArea">
+                                <!-- the white pill: slides to the tab picked (MoveGameTabPill) -->
+                                <Canvas IsHitTestVisible="False" ClipToBounds="False">
+                                    <Border x:Name="GameTabPill" Canvas.Left="0" Canvas.Top="0" CornerRadius="17" Background="White" Height="34" Width="0" Opacity="0"/>
+                                </Canvas>
+                                <ItemsControl x:Name="GameTabStrip" ItemsSource="{Binding GameTabs}" Focusable="False" SizeChanged="GameTabStrip_SizeChanged">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <RadioButton Style="{StaticResource SegSlide}" GroupName="GameTab" Content="{Binding Title}" IsChecked="{Binding Selected, Mode=TwoWay}" Click="GameTab_Click"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Grid>
+                        </Border>
+                        <ItemsControl x:Name="GameCards" ItemsSource="{Binding GameTabs}" Focusable="False">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Style="{StaticResource Card}" Margin="0,0,0,18" Padding="18,18,18,10">
+                                    <Border Style="{StaticResource Card}" Margin="0,0,0,18" Padding="18,18,18,10"
+                                            Visibility="{Binding Selected, Converter={StaticResource BoolVis}}">
                                         <StackPanel>
                                             <TextBlock Text="{Binding Title}" Style="{StaticResource GroupTitle}"/>
+                                            <TextBlock Text="{Binding Note}" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="10,-4,10,10"
+                                                       Visibility="{Binding HasNote, Converter={StaticResource BoolVis}}"/>
                                             <ItemsControl ItemsSource="{Binding Items}" ItemTemplate="{StaticResource SettingRow}" Focusable="False"/>
                                         </StackPanel>
                                     </Border>

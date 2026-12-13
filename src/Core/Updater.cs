@@ -177,6 +177,30 @@ namespace VILauncher.Core
             return info;
         }
 
+        /// <summary>The first Darner release on larp's code (no `play`, `menu-items` or `--set` any more:
+        /// started as `darner run "game" --execute`, with settings.ini), which the launcher starts as it
+        /// does CNF.</summary>
+        public const string LarpBasedFrom = "v2026.12.08.01";
+
+        static string larpBasedOf; static DateTime larpBasedAt; static bool larpBased;
+
+        /// <summary>The Darner in <paramref name="exe"/> is on larp's code (by the release it names;
+        /// read again only when the file changes).</summary>
+        public static bool LarpBased(string exe)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) return false;
+                var at = File.GetLastWriteTimeUtc(exe);
+                if (exe == larpBasedOf && at == larpBasedAt) return larpBased;
+                var b = BuildOf(exe);
+                larpBased = b.Known && Compare(b.Tag, LarpBasedFrom) >= 0;
+                larpBasedOf = exe; larpBasedAt = at;
+                return larpBased;
+            }
+            catch { return false; }
+        }
+
         /// <summary>The release a build is of: its name without `-vi` or `-N` (a `-test` stays:
         /// it is part of that release's tag).</summary>
         static string TagOf(string build) => Regex.Replace(build, @"-(?:[vV][iI]|\d+)$", "");
@@ -312,7 +336,7 @@ namespace VILauncher.Core
             if (rustup != null) await Run(rustup, new[] { "toolchain", "install" }, BuildDir, null, say, stop);
             // The name the F3 panel shows (and BuildOf reads): Darner's switch, and VIctory's before it.
             var program = Program(BuildDir);
-            var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["DARNER_BUILD_NAME"] = tag + "-vi", ["VICTORY_BUILD_NAME"] = tag + "-vi" };
+            var env = new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = TargetDir, ["DARNER_BUILD_NAME"] = tag + "-vi", ["DARNER_BUILD"] = tag + "-vi", ["VICTORY_BUILD_NAME"] = tag + "-vi" };
             // How many parts the build has, for the progress shown: "PARTS n"; and the program's own
             // parts (victory-gpu, victory-hle…), once all are done the program itself is compiled.
             var told = await Progress(cargo, program, BuildDir, env, say, stop);

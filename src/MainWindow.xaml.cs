@@ -52,12 +52,26 @@ namespace VILauncher
         bool EngineReady => IsCnf ? Cnf.Installed : File.Exists(Cfg.VictoryExe);
         string EngineExe => IsCnf ? Cnf.Exe : Cfg.VictoryExe;
         string EngineName => IsCnf ? "CNF" : "Darner";
-        string GameSettingsFile => IsCnf ? Cnf.SettingsIni : GameSettings.FilePath;
-        Dictionary<string, string> ReadGameSettings() => IsCnf ? Cnf.Read() : GameSettings.Read();
+        /// <summary>Darner from v2026.12.08.01 on: larp's code under Darner's names (Updater.LarpBasedFrom).</summary>
+        bool DarnerNew => !IsCnf && Updater.LarpBased(Cfg.VictoryExe);
+        /// <summary>The engine is started and set as CNF is (larp's code): CNF, or the new Darner.
+        /// Points Cnf's settings and start at the engine's program and folders.</summary>
+        bool LarpLike
+        {
+            get
+            {
+                var darner = DarnerNew;
+                Cnf.ForDarner = darner;
+                Cnf.DarnerExe = Cfg.VictoryExe ?? "";
+                return IsCnf || darner;
+            }
+        }
+        string GameSettingsFile => LarpLike ? Cnf.UseSettingsIni : GameSettings.FilePath;
+        Dictionary<string, string> ReadGameSettings() => LarpLike ? Cnf.Read() : GameSettings.Read();
 
         void WriteGameSettings(IDictionary<string, string> changes)
         {
-            if (IsCnf) Cnf.Write(changes);
+            if (LarpLike) Cnf.Write(changes);
             else GameSettings.Write(changes);
         }
 
@@ -343,6 +357,8 @@ namespace VILauncher
             {
                 foreach (var t in catalog.Tabs) t.RefreshTexts();
                 foreach (var i in catalog.Items) i.RefreshTexts();
+                // The tabs' names have new widths.
+                if (GameTabPill != null) MoveGameTabPill(false);
             }
             VersionText.Text = Loc.F("VersionLine", Version);
             if (GameInfoText != null) GameInfoText.Text = Loc.T(IsCnf ? "GameInfoCnf" : "GameInfo");
@@ -621,7 +637,7 @@ namespace VILauncher
         async Task LoadCatalog()
         {
             var load = ++catalogLoads;
-            var c = IsCnf ? Cnf.Catalog() : await MenuCatalog.Load(Cfg.VictoryExe);
+            var c = LarpLike ? Cnf.Catalog() : await MenuCatalog.Load(Cfg.VictoryExe);
             if (load != catalogLoads) return;   // a newer load started meanwhile
             foreach (var s in byVar.Values) s.Changed -= OnSettingChanged;
             byVar.Clear();
@@ -636,7 +652,7 @@ namespace VILauncher
             GameTabs.Clear();
             ArrangeTabs();
             QuickItems.Clear();
-            foreach (var v in IsCnf ? QuickVarsCnf : QuickVars)
+            foreach (var v in LarpLike ? QuickVarsCnf : QuickVars)
                 if (byVar.TryGetValue(v, out var s)) QuickItems.Add(s);
         }
 
@@ -665,7 +681,69 @@ namespace VILauncher
                 Sync(t.Items, items);
                 if (items.Count > 0) tabs.Add(t);
             }
+            // One tab at a time: the one picked last (by its number, kept across reloads), else the first.
+            if (!tabs.Any(t => t.Id == gameTab) && tabs.Count > 0) gameTab = tabs[0].Id;
+            foreach (var t in catalog.Tabs) t.Selected = t.Id == gameTab;
             Sync(GameTabs, tabs);
+            MoveGameTabPill(false);
+        }
+
+        int gameTab = -1;
+
+        void GameTab_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is MenuTab t)
+            {
+                var changed = gameTab != t.Id;
+                gameTab = t.Id;
+                foreach (var other in GameTabs) other.Selected = other == t;
+                if (changed)
+                {
+                    MoveGameTabPill(true);
+                    ShowGameCard(t);
+                }
+            }
+            Sfx.Play(Sound.Toggle);
+        }
+
+        void GameTabStrip_SizeChanged(object sender, SizeChangedEventArgs e) => MoveGameTabPill(false);
+
+        /// <summary>The white pill under the picked tab: sliding there (its width too), or put there
+        /// at once (a new list, a new size, the language changed).</summary>
+        void MoveGameTabPill(bool animate)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var tab = GameTabs.FirstOrDefault(t => t.Selected);
+                var holder = tab == null ? null : GameTabStrip.ItemContainerGenerator.ContainerFromItem(tab) as FrameworkElement;
+                if (holder == null || !holder.IsVisible || holder.ActualWidth <= 0)
+                {
+                    GameTabPill.Opacity = 0;
+                    return;
+                }
+                var at = holder.TransformToAncestor(GameTabArea).Transform(new Point(0, 0));
+                var first = GameTabPill.Opacity == 0;
+                var ms = animate && !first && !Shooting ? 320 : 1;
+                Go(GameTabPill, Canvas.LeftProperty, at.X, ms, ease: EaseOutStrong);
+                Go(GameTabPill, Canvas.TopProperty, at.Y, ms, ease: EaseOutStrong);
+                Go(GameTabPill, WidthProperty, holder.ActualWidth, ms, ease: EaseOutStrong);
+                GameTabPill.Height = holder.ActualHeight;
+                GameTabPill.Opacity = 1;
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
+        }
+
+        /// <summary>The picked tab's card comes in: from a little lower, fading in.</summary>
+        void ShowGameCard(MenuTab tab)
+        {
+            if (Shooting) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!(GameCards.ItemContainerGenerator.ContainerFromItem(tab) is ContentPresenter cp)) return;
+                if (VisualTreeHelper.GetChildrenCount(cp) == 0 || !(VisualTreeHelper.GetChild(cp, 0) is FrameworkElement card)) return;
+                var shift = Shift(card);
+                Go(card, OpacityProperty, 1, 260, from: 0, ease: EaseOut);
+                Go(shift, TranslateTransform.YProperty, 0, 380, from: 16, ease: EaseOutStrong);
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         static void Sync<T>(ObservableCollection<T> have, List<T> want)
@@ -746,13 +824,13 @@ namespace VILauncher
         /// when the game's settings file is new: a file already there is the player's own.</summary>
         async Task ApplyFirstRunDefaults()
         {
-            if (IsCnf)
+            if (LarpLike)
             {
                 // CNF: once, unless the player already has a settings.ini of their own.
                 if (Cfg.CnfDefaultsApplied || catalog == null || Shooting) return;
                 Cfg.CnfDefaultsApplied = true;
                 Cfg.Save();
-                if (File.Exists(Cnf.SettingsIni)) return;
+                if (File.Exists(Cnf.UseSettingsIni)) return;
                 var hwc = await Task.Run(() => HardwareProfile.Detect());
                 ApplyValues(CnfPreset(hwc));
                 return;
@@ -791,7 +869,7 @@ namespace VILauncher
         {
             var hw = await Task.Run(() => HardwareProfile.Detect());
             var preset = RecommendedPreset.Build(hw);
-            if (IsCnf) ApplyValues(CnfPreset(hw));
+            if (LarpLike) ApplyValues(CnfPreset(hw));
             else ApplyValues(preset.Values);
             Toast(Loc.F("RecApplied", preset.Summary), LogLevel.Good);
         }
@@ -1438,7 +1516,7 @@ namespace VILauncher
         bool WarmNeeded()
         {
             // CNF prepares its pipelines itself, at the top of its window before the game takes input.
-            if (IsCnf || !installed.Known) return false;
+            if (LarpLike || !installed.Known) return false;
             var marker = WarmMarker();
             return marker == null || !File.Exists(marker);
         }
@@ -1505,7 +1583,7 @@ namespace VILauncher
         async void StartGame(bool preload, bool clear = false)
         {
             // FSR 4 chosen in F1: AMD's upscaler DLL first (victory.exe does not fetch it).
-            if (!IsCnf && Fsr4.Chosen() && Fsr4.Missing(Cfg.VictoryExe).Count > 0)
+            if (!LarpLike && Fsr4.Chosen() && Fsr4.Missing(Cfg.VictoryExe).Count > 0)
             {
                 fetchingFsr = true;
                 if (WindowState != WindowState.Minimized) ShowLaunch(Loc.T("FsrFetch"), Loc.T("FsrFetchNote"));
@@ -1538,6 +1616,11 @@ namespace VILauncher
                     var adopted = await Task.Run(() => Cnf.AdoptLegacyBlobs());
                     if (adopted > 0) Log(Loc.F("CnfBlobsAdopted", adopted), LogLevel.Good);
                     if (!r.StartCnf(Cfg.GameExe, Cnf.Read())) throw new Exception("larp.exe");
+                }
+                else if (LarpLike)
+                {
+                    // The new Darner: started as CNF is (darner run "game" --execute).
+                    if (!r.StartCnf(Cfg.GameExe, Cnf.Read())) throw new Exception("darner.exe");
                 }
                 else if (!r.Start(Cfg.VictoryExe, Cfg.GameExe, Cfg.Lang, Core.Icon.File(), Core.Icon.MenuFile(), preload, Cfg.Animations, clear)) throw new Exception("victory.exe");
             }
@@ -1802,7 +1885,7 @@ namespace VILauncher
         {
             for (int n = 0; n < 300 && gameLines.TryDequeue(out var line); n++)
             {
-                if (IsCnf) CnfGameLine(line);
+                if (LarpLike) CnfGameLine(line);
                 var l = line.ToLowerInvariant();
                 Log(line, l.Contains("panic") || l.Contains("error") ? LogLevel.Bad : l.Contains("warn") ? LogLevel.Warn : LogLevel.Info);
             }
@@ -1828,7 +1911,7 @@ namespace VILauncher
 
         void OpenGameLogs_Click(object sender, RoutedEventArgs e)
         {
-            if (IsCnf) { Directory.CreateDirectory(Cnf.LogDir); Proc.Open(Cnf.LogDir); return; }
+            if (LarpLike) { Directory.CreateDirectory(Cnf.UseLogDir); Proc.Open(Cnf.UseLogDir); return; }
             var dir = Path.Combine(Path.GetDirectoryName(GameSettings.FilePath), "logs");
             Proc.Open(Directory.Exists(dir) ? dir : Path.GetDirectoryName(GameSettings.FilePath));
         }

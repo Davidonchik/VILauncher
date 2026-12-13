@@ -22,7 +22,7 @@ namespace VILauncher.Core
         /// empty if it cannot be made.</summary>
         public static string IconFile()
         {
-            var path = Path.Combine(Cnf.Home, "vi-menu-icon.bgra");
+            var path = Path.Combine(Cnf.MenuFiles, "vi-menu-icon.bgra");
             try
             {
                 var exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
@@ -32,7 +32,7 @@ namespace VILauncher.Core
                     var bmp = Icon.Render(Icon.Mark(), size);
                     var px = new byte[size * size * 4];
                     bmp.CopyPixels(px, size * 4, 0);
-                    Directory.CreateDirectory(Cnf.Home);
+                    Directory.CreateDirectory(Cnf.MenuFiles);
                     using (var w = new BinaryWriter(File.Create(path)))
                     {
                         w.Write(Encoding.ASCII.GetBytes("VIBGRA01"));
@@ -50,7 +50,7 @@ namespace VILauncher.Core
         /// cannot be written.</summary>
         public static string Write(bool ru)
         {
-            var path = Path.Combine(Cnf.Home, "vi-menu-words.txt");
+            var path = Path.Combine(Cnf.MenuFiles, "vi-menu-words.txt");
             try
             {
                 var lines = new SortedDictionary<string, string>(StringComparer.Ordinal) { ["lang"] = ru ? "ru" : "en" };
@@ -77,7 +77,7 @@ namespace VILauncher.Core
                 foreach (var kv in Values) Put("value." + kv.Key, ru ? kv.Value.Ru : kv.Value.En);
                 foreach (var kv in Abouts) Put("about." + kv.Key, ru ? kv.Value.Ru : kv.Value.En);
 
-                Directory.CreateDirectory(Cnf.Home);
+                Directory.CreateDirectory(Cnf.MenuFiles);
                 File.WriteAllText(path, string.Join("\r\n", lines.Select(kv => kv.Key + " = " + kv.Value)) + "\r\n", new UTF8Encoding(false));
             }
             catch { }

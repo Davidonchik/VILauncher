@@ -549,6 +549,46 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- A Seg whose white pill is not its own: one pill slides under the picked one (the Game tabs). -->
+    <Style x:Key="SegSlide" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="Foreground" Value="#CCFFFFFF"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Height" Value="34"/>
+        <Setter Property="Padding" Value="16,0"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Ring" CornerRadius="19" Margin="-3" BorderBrush="White" BorderThickness="2" Opacity="0"/>
+                        <Border x:Name="Hot" CornerRadius="17" Background="White" Opacity="0"/>
+                        <ContentPresenter x:Name="Cp" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="#FF0B0B12"/>
+                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Hot" Property="Opacity" Value="0.1"/>
+                        </MultiTrigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsKeyboardFocused" Value="True"/>
+                                <Condition Property="c:Nav.Keys" Value="True"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="Ring" Property="Opacity" Value="1"/>
+                        </MultiTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style x:Key="SegBox" TargetType="Border">
         <Setter Property="Background" Value="#1AFFFFFF"/>
         <Setter Property="BorderBrush" Value="#1FFFFFFF"/>

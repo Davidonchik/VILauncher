@@ -1111,6 +1111,15 @@ namespace VILauncher
             {
                 GoTab(tab);
                 await Save(name);
+                // Each of the game's tabs, one card at a time.
+                if (tab == GameTab)
+                    for (int i = 1; i < GameTabs.Count; i++)
+                    {
+                        gameTab = GameTabs[i].Id;
+                        foreach (var t in GameTabs) t.Selected = t.Id == gameTab;
+                        MoveGameTabPill(false);
+                        await Save("game-" + i);
+                    }
             }
             GoTab(HomeTab);
             var ask = Ask(Loc.T("StopTitle"), Loc.T("StopText"), new[] { Loc.T("StopGame"), Loc.T("Cancel") }, 1);

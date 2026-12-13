@@ -95,9 +95,18 @@ namespace VILauncher.Core
     {
         public int Id;
         public string En, Ru;
+        /// <summary>A line under the card's title (what the tab's settings are), or none.</summary>
+        public string NoteEn, NoteRu;
         public string Title => Loc.I.Lang == "ru" ? Ru : En;
+        public string Note => (Loc.I.Lang == "ru" ? NoteRu : NoteEn) ?? "";
+        public bool HasNote => Note.Length > 0;
         public ObservableCollection<MenuSetting> Items { get; } = new ObservableCollection<MenuSetting>();
-        public void RefreshTexts() { Raise(nameof(Title)); foreach (var i in Items) i.RefreshTexts(); }
+
+        bool selected;
+        /// <summary>The tab shown on the Game page (one at a time, picked above the card).</summary>
+        public bool Selected { get => selected; set => Set(ref selected, value); }
+
+        public void RefreshTexts() { Raise(nameof(Title)); Raise(nameof(Note)); Raise(nameof(HasNote)); foreach (var i in Items) i.RefreshTexts(); }
     }
 
     /// <summary>The game's settings list: from <c>victory.exe menu-items</c>, so a newer build
@@ -174,6 +183,13 @@ namespace VILauncher.Core
         /// <summary>The game's own folder: %LOCALAPPDATA%\darner, or \victory before the rename;
         /// or the Darner folder picked in F1 (SYSTEM, v2026.12.02.02) or set in Windows.</summary>
         public static string Home => Darner ? Picked("DARNER_HOME", Path.Combine(Local, "darner"), "MOVE_HOME_FROM") : Path.Combine(Local, "victory");
+
+        /// <summary>Darner's folder from v2026.12.08.01 on (larp's code): %LOCALAPPDATA%\darner, or the
+        /// one picked in its F1 or set in Windows.</summary>
+        public static string DarnerHome => Picked("DARNER_HOME", Path.Combine(Local, "darner"), "MOVE_HOME_FROM");
+
+        /// <summary>Its saves and settings.ini (data\7952987A): %LOCALAPPDATA%\darner\data unless picked.</summary>
+        public static string DarnerData => Picked("DARNER_DATA_DIR", Path.Combine(Local, "darner", "data"), "MOVE_DATA_FROM");
 
         /// <summary>The shader cache: the folder picked in F1 or set in Windows, else Home\cache.</summary>
         public static string Cache => Darner ? Picked("DARNER_CACHE_DIR", Path.Combine(Home, "cache"), "MOVE_CACHE_FROM") : Path.Combine(Home, "cache");
@@ -364,7 +380,7 @@ namespace VILauncher.Core
         public bool StartCnf(string game, Dictionary<string, string> values)
         {
             var psi = Cnf.StartInfo(game, values);
-            try { log = new StreamWriter(Path.Combine(Cnf.LogDir, "play.log"), false, new UTF8Encoding(false)) { AutoFlush = true }; }
+            try { log = new StreamWriter(Path.Combine(Cnf.UseLogDir, "play.log"), false, new UTF8Encoding(false)) { AutoFlush = true }; }
             catch { log = null; }
             return Launch(psi);
         }
